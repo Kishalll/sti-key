@@ -166,3 +166,32 @@
 .stikey-status.stikey-error {
   color: var(--sk-error);
 }
+
+.stikey-name-field {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 160px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 17px;
+  background: var(--WDS-surface-default, #161717);
+  box-shadow: inset 0 0 0 1px var(--sk-accent);
+  color: var(--sk-muted);
+  font-size: 14px;
+}
+
+.stikey-name-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--sk-fg);
+  font: inherit;
+  caret-color: var(--sk-accent);
+}
+
+.stikey-name-field input::placeholder {
+  color: var(--sk-muted);
+}

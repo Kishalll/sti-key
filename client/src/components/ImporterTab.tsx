@@ -26,6 +26,8 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const [dragging, setDragging] = useState(false);
   const [similarStickers, setSimilarStickers] = useState<StickerRecord[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  // A single picked file is tagged before it's uploaded, previewed from a local URL
+  const [single, setSingle] = useState<{ file: File; url: string; isVideo: boolean } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
@@ -33,12 +35,16 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const currentItem = stagedQueue[currentIndex];
 
   useEffect(() => {
-    if (currentItem) {
-      setCurrentTag(currentItem.suggestedTag || "");
+    if (currentItem || single) {
+      setCurrentTag(single ? "" : currentItem.suggestedTag || "");
       tagInputRef.current?.focus();
       tagInputRef.current?.select();
     }
-  }, [currentIndex, stagedQueue]);
+  }, [currentIndex, stagedQueue, single]);
+
+  useEffect(() => {
+    if (single) return () => URL.revokeObjectURL(single.url);
+  }, [single]);
 
   useEffect(() => {
     if (!currentTag.trim()) {
@@ -78,11 +84,8 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           setErrorMsg("Nothing in that archive matches the selected type. Try another filter.");
         }
       } else {
-        formData.append("mode", "fit");
-        const res = await fetch(`${SERVER}/api/stickers/upload`, { method: "POST", body: formData });
-        if (!res.ok) throw new Error("Couldn't convert that file into a sticker.");
-        onStickerAdded();
-        onDone();
+        setFitMode("fit");
+        setSingle({ file, url: URL.createObjectURL(file), isVideo: file.type.startsWith("video/") });
       }
     } catch (err: any) {
       setErrorMsg(
@@ -100,6 +103,27 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   };
 
   const handleCommit = async () => {
+    if (!currentTag.trim()) return;
+    if (single) {
+      setIsUploading(true);
+      setErrorMsg(null);
+      const formData = new FormData();
+      formData.append("file", single.file);
+      formData.append("tag", currentTag.trim());
+      formData.append("mode", fitMode);
+      try {
+        const res = await fetch(`${SERVER}/api/stickers/upload`, { method: "POST", body: formData });
+        if (!res.ok) throw new Error("Couldn't convert that file into a sticker.");
+        setSingle(null);
+        onStickerAdded();
+        onDone();
+      } catch (err: any) {
+        setErrorMsg(err instanceof TypeError ? "Can't reach the Sti-Key server on port 3001." : err.message);
+      } finally {
+        setIsUploading(false);
+      }
+      return;
+    }
     if (!currentItem) return;
     try {
       const res = await fetch(`${SERVER}/api/staging/commit`, {
@@ -117,6 +141,11 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   };
 
   const handleSkip = async () => {
+    if (single) {
+      setSingle(null);
+      setErrorMsg(null);
+      return;
+    }
     if (!currentItem) return;
     try {
       await fetch(`${SERVER}/api/staging/${currentItem.id}`, { method: "DELETE" });
@@ -126,7 +155,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     }
   };
 
-  if (!currentItem) {
+  if (!currentItem && !single) {
     return (
       <div className="p-3 rise">
         <input
@@ -195,26 +224,35 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     );
   }
 
-  const previewSrc = `${SERVER}/staging/${currentItem.filePath.split("/storage/staging/")[1]}`;
+  const previewSrc = single ? single.url : `${SERVER}/staging/${currentItem.filePath.split("/storage/staging/")[1]}`;
+  const isVideo = single ? single.isVideo : Boolean(currentItem.isAnimated);
+  const fileName = single ? single.file.name : currentItem.fileName;
+  const canSave = Boolean(currentTag.trim()) && !isUploading;
 
   return (
-    <div className="p-3 rise" key={currentItem.id}>
-      <div className="flex items-center justify-between px-1">
-        <p className="text-[13px] text-muted tabular-nums">
-          {currentIndex + 1} of {stagedQueue.length}
-        </p>
-        <button
-          type="button"
-          onClick={() => setStagedQueue([])}
-          className="flex items-center gap-1 h-7 px-2 -mr-1 rounded-full text-[13px] text-muted hover:bg-panel hover:text-fg"
-        >
-          <X className="w-3.5 h-3.5" />
-          Discard rest
-        </button>
+    <div className="p-3 rise" key={single ? single.url : currentItem.id}>
+      <div className="flex items-center justify-between px-1 h-7">
+        {single ? (
+          <p className="text-[13px] text-muted">Give your new sticker a tag</p>
+        ) : (
+          <>
+            <p className="text-[13px] text-muted tabular-nums">
+              {currentIndex + 1} of {stagedQueue.length}
+            </p>
+            <button
+              type="button"
+              onClick={() => setStagedQueue([])}
+              className="flex items-center gap-1 h-7 px-2 -mr-1 rounded-full text-[13px] text-muted hover:bg-panel hover:text-fg"
+            >
+              <X className="w-3.5 h-3.5" />
+              Discard rest
+            </button>
+          </>
+        )}
       </div>
 
       <div className="mt-2 relative aspect-square rounded-xl bg-panel flex items-center justify-center p-6">
-        {currentItem.isAnimated ? (
+        {isVideo ? (
           <video src={previewSrc} autoPlay loop muted playsInline className="max-w-full max-h-full object-contain" />
         ) : (
           <img src={previewSrc} alt="Staged sticker" className="max-w-full max-h-full object-contain" />
@@ -235,7 +273,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           ))}
         </div>
       </div>
-      <p className="mt-1.5 px-1 text-[13px] text-muted truncate">{currentItem.fileName}</p>
+      <p className="mt-1.5 px-1 text-[13px] text-muted truncate">{fileName}</p>
 
       <label className="block mt-4 px-1 text-[13px] text-muted" htmlFor="stage-tag">
         Tag
@@ -249,7 +287,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           value={currentTag}
           onChange={(e) => setCurrentTag(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") handleCommit();
+            if (e.key === "Enter" && canSave) handleCommit();
             if (e.key === "Escape") handleSkip();
           }}
           placeholder="cat_laugh"
@@ -281,23 +319,33 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         </div>
       )}
 
+      {errorMsg && (
+        <p className="mt-3 flex items-start gap-2 text-[13px] text-danger" role="alert">
+          <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+          {errorMsg}
+        </p>
+      )}
+
       <div className="mt-5 flex gap-2">
         <button
           type="button"
           onClick={handleCommit}
-          className="flex-1 h-10 rounded-full bg-accent text-accent-fg text-[14px] font-medium hover:brightness-110"
+          disabled={!canSave}
+          className="flex-1 h-10 rounded-full bg-accent text-accent-fg text-[14px] font-medium hover:brightness-110 disabled:bg-hover disabled:text-disabled disabled:hover:brightness-100"
         >
-          Save
+          {isUploading ? "Saving..." : "Save"}
         </button>
         <button
           type="button"
           onClick={handleSkip}
           className="h-10 px-5 rounded-full text-[14px] text-accent-text font-medium hover:bg-panel"
         >
-          Skip
+          {single ? "Cancel" : "Skip"}
         </button>
       </div>
-      <p className="mt-2 text-center text-[13px] text-muted">Enter saves, Esc skips</p>
+      <p className="mt-2 text-center text-[13px] text-muted">
+        {currentTag.trim() ? "Enter saves" : "Type a tag to save"}, Esc {single ? "cancels" : "skips"}
+      </p>
     </div>
   );
 };

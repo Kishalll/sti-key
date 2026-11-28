@@ -59,6 +59,28 @@ router.post("/send-direct", async (req: Request, res: Response) => {
   }
 });
 
+// POST /api/whatsapp/save-quoted
+router.post("/save-quoted", async (req: Request, res: Response) => {
+  const { quotedStanzaId, tag, chatJid, chatTitle, isSelfChat, recentStanzaIds } = req.body;
+  if (!quotedStanzaId) {
+    res.status(400).json({ error: "Reply to a sticker to save it" });
+    return;
+  }
+  try {
+    const record = await whatsAppService.saveQuotedSticker({
+      quotedStanzaId,
+      tag,
+      chatJid,
+      chatTitle,
+      isSelfChat,
+      recentStanzaIds,
+    });
+    res.json({ success: true, sticker: record });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Couldn't save the sticker" });
+  }
+});
+
 // POST /api/whatsapp/send-sticker (legacy direct send alias)
 router.post("/send-sticker", async (req: Request, res: Response) => {
   const { chatJid, stickerId } = req.body;

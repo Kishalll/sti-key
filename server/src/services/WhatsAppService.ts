@@ -361,45 +361,10 @@ export class WhatsAppService {
       }
 
       try {
-        const buffer = (await downloadMediaMessage(
-          { key: msg.key, message: quotedMsg },
-          "buffer",
-          {}
-        )) as Buffer;
-
-        if (!buffer || buffer.length === 0) {
-          throw new Error("Empty media buffer received");
-        }
-
-        const stickerId = uuidv4();
-        const relativeFileName = `${stickerId}.webp`;
-        const outputPath = path.join(this.stickersDir, relativeFileName);
-
-        await fs.promises.writeFile(outputPath, buffer);
-        const stats = await fs.promises.stat(outputPath);
-        const isAnim = (await mediaConverter.isAnimated(buffer)) ? 1 : 0;
-
-        const record: StickerRecord = {
-          id: stickerId,
-          tag: parsed.tag!,
-          file_path: relativeFileName,
-          is_animated: isAnim,
-          file_size: stats.size,
-          created_at: Date.now(),
-        };
-
-        tagIndex.insert(record);
-        wsService.broadcastToast({
-          status: "success",
-          message: `Saved sticker as: ${parsed.tag}`,
-          tag: parsed.tag,
-        });
+        await this.storeSticker({ key: msg.key, message: quotedMsg } as WAMessage, parsed.tag!);
       } catch (err) {
         console.error("Failed to save sticker from chat:", err);
-        wsService.broadcastToast({
-          status: "error",
-          message: "Unable to save sticker",
-        });
+        wsService.broadcastToast({ status: "error", message: "Unable to save sticker" });
       }
       return;
     }
@@ -505,20 +470,9 @@ export class WhatsAppService {
       throw new Error(`Sticker file missing from disk: ${sticker.file_path}`);
     }
 
-    // Helper to get companion's own self JID
-    const getSelfJid = (): string | null => {
-      const raw = this.sock?.user?.id || (this.sock as any)?.authState?.creds?.me?.id;
-      if (!raw) return null;
-      try {
-        return jidNormalizedUser(raw);
-      } catch {
-        return raw.split(":")[0] + "@s.whatsapp.net";
-      }
-    };
+    const targetJid = await this.resolveTarget(params, this.selfJid());
 
-    const targetJid = await this.resolveTarget(params, getSelfJid());
-
-    const { quoted, level } = await this.buildQuote(targetJid, params, getSelfJid());
+    const { quoted, level } = await this.buildQuote(targetJid, params, this.selfJid());
     if (params.quotedStanzaId && level === "none" && !params.allowUnquoted) {
       console.warn(`[WA DIRECT SEND] Reply to ${params.quotedStanzaId} can't be attached, asking the user`);
       throw new QuoteUnavailableError("Can't attach the reply to this message");
@@ -528,6 +482,64 @@ export class WhatsAppService {
     await this.sock.sendMessage(targetJid, { sticker: stickerBuffer }, quoted ? { quoted } : undefined);
     console.log(`[WA DIRECT SEND SUCCESS] Sent "${sticker.tag}" directly to ${targetJid} (quote: ${level})`);
     return level;
+  }
+
+  private selfJid(): string | null {
+    const raw = this.sock?.user?.id || (this.sock as any)?.authState?.creds?.me?.id;
+    if (!raw) return null;
+    try {
+      return jidNormalizedUser(raw);
+    } catch {
+      return raw.split(":")[0] + "@s.whatsapp.net";
+    }
+  }
+
+  // Download a sticker message, store it and index it under the tag
+  private async storeSticker(media: WAMessage, tag: string): Promise<StickerRecord> {
+    const buffer = (await downloadMediaMessage(media, "buffer", {})) as Buffer;
+    if (!buffer || buffer.length === 0) throw new Error("Empty media buffer received");
+
+    const stickerId = uuidv4();
+    const relativeFileName = `${stickerId}.webp`;
+    const outputPath = path.join(this.stickersDir, relativeFileName);
+    await fs.promises.writeFile(outputPath, buffer);
+    const stats = await fs.promises.stat(outputPath);
+
+    const record: StickerRecord = {
+      id: stickerId,
+      tag,
+      file_path: relativeFileName,
+      is_animated: (await mediaConverter.isAnimated(buffer)) ? 1 : 0,
+      file_size: stats.size,
+      created_at: Date.now(),
+    };
+    tagIndex.insert(record);
+    wsService.broadcastToast({ status: "success", message: `Saved sticker as: ${tag}`, tag });
+    return record;
+  }
+
+  // \save from WhatsApp Web: the extension never sends the text, it asks us to save the replied sticker
+  public async saveQuotedSticker(params: {
+    quotedStanzaId: string;
+    tag?: string;
+    chatJid?: string;
+    chatTitle?: string;
+    isSelfChat?: boolean;
+    recentStanzaIds?: string[];
+  }): Promise<StickerRecord> {
+    if (!this.sock) throw new Error("WhatsApp isn't connected");
+
+    const chatJid = await this.resolveTarget(params, this.selfJid());
+    const stored = this.loadMessage(params.quotedStanzaId);
+    if (!stored) throw new Error("This sticker isn't stored yet, so it can't be saved");
+    if ((await this.canonicalJid(stored.key.remoteJid || "")) !== chatJid) {
+      throw new Error("That sticker belongs to a different chat");
+    }
+    if (!stored.message?.stickerMessage) throw new Error("Reply to a sticker to save it");
+
+    const tag = tagIndex.normalizeTag(params.tag?.trim() || tagIndex.getNextUntitledTag());
+    console.log(`[WA SAVE] Saving ${params.quotedStanzaId} from ${chatJid} as "${tag}"`);
+    return this.storeSticker(stored, tag);
   }
 
   // One ID per person: WhatsApp may know a contact by phone JID or by LID

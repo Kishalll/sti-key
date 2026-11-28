@@ -8,6 +8,7 @@
   let isPickerOpen = false;
   let lastInteractedDataId = null;
   let pendingConfirm = null;
+  let pendingName = null;
   let statusTimer = null;
 
   const REPLY_PREVIEW_SELECTOR = "#main footer [data-testid='quoted-message']";
@@ -277,9 +278,104 @@
 
   // Like WhatsApp's emoji bar: a click elsewhere or a chat switch closes the strip and any pending prompt
   function dismissPicker() {
+    if (pendingName) return finishName("");
     if (pendingConfirm) pendingConfirm = null;
     else if (!isPickerOpen) return;
     hidePicker();
+  }
+
+  // \save typed in WhatsApp Web: the text is never sent, we ask the server to save the replied sticker
+  const SAVE_COMMAND = /^\\save(?:\s+([a-zA-Z0-9_-]+))?$/i;
+
+  function clearComposer() {
+    const input = getChatInput();
+    if (!input) return;
+    input.focus();
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand("delete", false, null);
+  }
+
+  function startSave(tag) {
+    const ctx = getActiveChatContext();
+    if (!ctx.hasReplyPreview) {
+      showStatus("Reply to a sticker, then type \\save to keep it.", { error: true, hideAfter: 4000 });
+      return;
+    }
+    if (ctx.replyUnclear) {
+      showStatus("Can't tell which sticker you're replying to. Click it, then try again.", { error: true, hideAfter: 4000 });
+      return;
+    }
+    clearComposer();
+    if (tag) saveQuoted(ctx, tag);
+    else showNamePrompt(ctx);
+  }
+
+  function saveQuoted(ctx, tag) {
+    showStatus("Saving...");
+    const payload = {
+      type: "SAVE_QUOTED",
+      quotedStanzaId: ctx.quotedStanzaId,
+      tag: tag || undefined,
+      chatJid: ctx.chatJid,
+      chatTitle: ctx.chatTitle,
+      isSelfChat: ctx.isSelfChat,
+      recentStanzaIds: ctx.recentStanzaIds,
+    };
+    extensionApi.runtime.sendMessage(payload, (response) => {
+      if (response?.success) {
+        showStatus(`Saved as \\${response.data.sticker.tag}`, { hideAfter: 1800 });
+        closeReplyPreviewIfOpen();
+      } else {
+        const reason = response?.data?.error || response?.error || "server not reachable";
+        showStatus(`Couldn't save: ${reason}`, { error: true, hideAfter: 4000 });
+      }
+    });
+  }
+
+  function showNamePrompt(ctx) {
+    if (!pickerElem) createPickerElement();
+    clearTimeout(statusTimer);
+    pendingName = ctx;
+    positionAboveChatBar();
+    pickerElem.innerHTML = `
+      <div class="stikey-confirm stikey-name" role="dialog" aria-label="Name this sticker">
+        <span class="stikey-confirm-text">Name this sticker</span>
+        <label class="stikey-name-field">
+          <span aria-hidden="true">\\</span>
+          <input type="text" maxlength="32" spellcheck="false" placeholder="untitled" aria-label="Sticker tag" />
+        </label>
+        <button type="button" class="stikey-confirm-btn stikey-yes" aria-label="Save" title="Save (Enter)">${CHECK_ICON}</button>
+        <button type="button" class="stikey-confirm-btn stikey-no" aria-label="Save as untitled" title="Skip naming (Esc)">${CLOSE_ICON}</button>
+      </div>
+    `;
+    pickerElem.style.display = "block";
+    const input = pickerElem.querySelector("input");
+    input.focus();
+    // Keep WhatsApp's own shortcuts from reacting to typing in our field
+    input.addEventListener("keydown", (e) => e.stopPropagation());
+    input.addEventListener("input", () => {
+      input.value = input.value.replace(/[^a-zA-Z0-9_-]/g, "");
+    });
+    pickerElem.querySelector(".stikey-yes").addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      finishName(input.value);
+    });
+    pickerElem.querySelector(".stikey-no").addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      finishName("");
+    });
+  }
+
+  // An empty name (or skipping) saves as the next untitledN
+  function finishName(name) {
+    const ctx = pendingName;
+    pendingName = null;
+    hidePicker();
+    if (ctx) saveQuoted(ctx, name.trim());
   }
 
   // WhatsApp Web shows our sticker a few seconds after the server sends it, so say what's going on
@@ -520,7 +616,7 @@
       const before = textBeforeCaret(target);
       const match = before === null ? null : cleanInputText(before).match(/(?:^|\s)\\([a-zA-Z0-9_-]{1,32})$/);
 
-      if (match) {
+      if (match && match[1].toLowerCase() !== "save") {
         const query = match[1];
         activeQuery = query;
         clearTimeout(debounceTimer);
@@ -570,6 +666,27 @@
   window.addEventListener(
     "keydown",
     (e) => {
+      if (pendingName && (e.key === "Enter" || e.key === "Escape")) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        finishName(e.key === "Enter" ? pickerElem.querySelector("input")?.value || "" : "");
+        return;
+      }
+
+      if (e.key === "Enter" && !e.shiftKey && e.target.closest?.("#main footer")) {
+        const typed = cleanInputText(getChatInput()?.innerText || "");
+        const save = typed.match(SAVE_COMMAND);
+        if (save) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+          hidePicker();
+          startSave(save[1]);
+          return;
+        }
+      }
+
       if (pendingConfirm && (e.key === "Enter" || e.key === "Escape")) {
         e.preventDefault();
         e.stopPropagation();

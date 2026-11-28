@@ -48,6 +48,24 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true; // Keep message channel open for async response
   }
 
+  if (message.type === "SAVE_QUOTED") {
+    (async () => {
+      try {
+        const { type, ...body } = message;
+        const res = await fetch(`${SERVER_URL}/api/whatsapp/save-quoted`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await res.json().catch(() => ({}));
+        sendResponse({ success: res.ok, data });
+      } catch (err) {
+        sendResponse({ success: false, error: String(err) });
+      }
+    })();
+    return true;
+  }
+
   if (message.type === "SEND_STICKER_DIRECT") {
     (async () => {
       try {
