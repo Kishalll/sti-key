@@ -2,27 +2,12 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
+// Built straight into the extension, served as its side panel
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: {
-    port: 5173,
-    proxy: {
-      "/api": {
-        target: "http://localhost:3001",
-        changeOrigin: true,
-      },
-      "/stickers": {
-        target: "http://localhost:3001",
-        changeOrigin: true,
-      },
-      "/staging": {
-        target: "http://localhost:3001",
-        changeOrigin: true,
-      },
-      "/ws": {
-        target: "ws://localhost:3001",
-        ws: true,
-      },
-    },
+  base: "./",
+  build: {
+    outDir: "../extension/dashboard",
+    emptyOutDir: true,
   },
 });

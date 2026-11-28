@@ -56,12 +56,6 @@ router.post("/send-sticker", async (req: Request, res: Response) => {
   }
 });
 
-// POST /api/whatsapp/debug-dom
-router.post("/debug-dom", (req: Request, res: Response) => {
-  console.log("[WA DOM DEBUG REPORT]:", JSON.stringify(req.body, null, 2));
-  res.json({ success: true });
-});
-
 // POST /api/whatsapp/logout
 router.post("/logout", async (_req: Request, res: Response) => {
   await whatsAppService.logout();

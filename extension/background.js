@@ -104,20 +104,11 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })();
     return true;
   }
-
-  if (message.type === "DEBUG_DOM") {
-    (async () => {
-      try {
-        await fetch(`${SERVER_URL}/api/whatsapp/debug-dom`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(message.data),
-        });
-        sendResponse({ success: true });
-      } catch (err) {
-        sendResponse({ success: false, error: String(err) });
-      }
-    })();
-    return true;
-  }
 });
+
+// Toolbar icon opens the dashboard: Chrome side panel, Firefox sidebar
+if (extensionApi.sidePanel) {
+  extensionApi.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
+} else if (extensionApi.sidebarAction) {
+  extensionApi.action.onClicked.addListener(() => extensionApi.sidebarAction.toggle());
+}

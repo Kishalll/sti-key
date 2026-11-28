@@ -11,3 +11,4 @@ storage/*.db-shm
 .env.local
 *.log
 .DS_Store
+extension/dashboard/

@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Header } from "./components/Header";
+import { useEffect, useState } from "react";
+import { Header, View } from "./components/Header";
 import { LibraryTab } from "./components/LibraryTab";
 import { ImporterTab } from "./components/ImporterTab";
 import { WhatsAppTab } from "./components/WhatsAppTab";
@@ -8,45 +8,49 @@ import { ToastContainer } from "./components/ToastContainer";
 import { useWebSocket } from "./hooks/useWebSocket";
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<"library" | "importer" | "whatsapp">("library");
+  const [view, setView] = useState<View>("library");
+  const [libraryVersion, setLibraryVersion] = useState(0);
   const {
     status,
     qrDataUrl,
     activePicker,
     toasts,
+    refreshStatus,
     selectSticker,
     cancelPicker,
     dismissToast,
   } = useWebSocket();
 
+  // A ".save" from chat adds a sticker, so reload the library
+  const lastToast = toasts[toasts.length - 1];
+  useEffect(() => {
+    if (lastToast?.status === "success") setLibraryVersion((v) => v + 1);
+  }, [lastToast?.id]);
+
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col font-sans">
-      <Header
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        status={status}
-      />
+    <div className="min-h-screen flex flex-col bg-bg text-fg font-sans">
+      <Header view={view} onViewChange={setView} status={status} />
 
       <main className="flex-1">
-        {activeTab === "library" && <LibraryTab />}
-        {activeTab === "importer" && (
-          <ImporterTab onStickerAdded={() => setActiveTab("library")} />
+        {view === "library" && (
+          <LibraryTab
+            version={libraryVersion}
+            linked={status === "connected"}
+            onLink={() => setView("link")}
+          />
         )}
-        {activeTab === "whatsapp" && (
-          <WhatsAppTab status={status} qrDataUrl={qrDataUrl} />
+        {view === "import" && (
+          <ImporterTab onStickerAdded={() => setLibraryVersion((v) => v + 1)} onDone={() => setView("library")} />
+        )}
+        {view === "link" && (
+          <WhatsAppTab status={status} qrDataUrl={qrDataUrl} onRefresh={refreshStatus} />
         )}
       </main>
 
-      {/* Floating Interactive Picker Overlay */}
       {activePicker && (
-        <PickerOverlay
-          picker={activePicker}
-          onSelect={selectSticker}
-          onCancel={cancelPicker}
-        />
+        <PickerOverlay picker={activePicker} onSelect={selectSticker} onCancel={cancelPicker} />
       )}
 
-      {/* Floating Real-Time Toast Notifications */}
       <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   );

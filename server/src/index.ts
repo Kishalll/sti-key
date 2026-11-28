@@ -1,4 +1,14 @@
 import "dotenv/config";
+
+// libsignal dumps whole sessions, private keys included, on every key rotation
+for (const level of ["info", "warn"] as const) {
+  const original = console[level];
+  console[level] = (...args: unknown[]) => {
+    const first = args[0];
+    if (typeof first === "string" && /^((Closing|Opening|Removing old closed) session|Session already)/.test(first)) return;
+    original(...args);
+  };
+}
 import http from "node:http";
 import { createApp } from "./app.js";
 import { wsService } from "./ws/WebSocketService.js";

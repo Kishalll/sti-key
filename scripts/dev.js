@@ -4,7 +4,7 @@ import process from "node:process";
 
 const rootDir = process.cwd();
 
-console.log("Starting Sti-Key Server and Client...");
+console.log("Starting Sti-Key server and watching the extension dashboard build...");
 
 const server = spawn("npm", ["run", "dev"], {
   cwd: path.join(rootDir, "server"),

@@ -1,1 +1,94 @@
 @import "tailwindcss";
+
+/* WhatsApp Web palette, follows the system light/dark setting like WhatsApp does */
+:root {
+  --bg: #ffffff;
+  --panel: #f0f2f5;
+  --hover: #f5f6f6;
+  --line: #e9edef;
+  --fg: #111b21;
+  --muted: #667781;
+  --accent: #008069;
+  --accent-fg: #ffffff;
+  --accent-soft: #d9fdd3;
+  --danger: #d0153f;
+  --warn: #b26b00;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111b21;
+    --panel: #202c33;
+    --hover: #2a3942;
+    --line: #222d34;
+    --fg: #e9edef;
+    --muted: #8696a0;
+    --accent: #00a884;
+    --accent-fg: #111b21;
+    --accent-soft: #005c4b;
+    --danger: #f15c6d;
+    --warn: #ffbc38;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+  --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, "Lucida Grande", Arial, Ubuntu, Cantarell, "Fira Sans", sans-serif;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+body {
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent-soft);
+  color: var(--fg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--hover) transparent;
+}
+
+input {
+  caret-color: var(--accent);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+.rise {
+  animation: rise 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise {
+    animation: none;
+  }
+}

@@ -1,14 +1,29 @@
 import React, { useState, useEffect, useRef } from "react";
-import { UploadCloud, FolderArchive, ArrowRight, X, Sparkles, Image, Check, AlertCircle } from "lucide-react";
+import { UploadCloud, X, AlertCircle } from "lucide-react";
 import { StagedItem, StickerRecord } from "../types";
+import { SERVER } from "../config";
 
-export const ImporterTab: React.FC<{ onStickerAdded?: () => void }> = ({ onStickerAdded }) => {
-  const [filterMode, setFilterMode] = useState<"stickers_only" | "media_only" | "both">("stickers_only");
+type FilterMode = "stickers_only" | "media_only" | "both";
+
+const filterOptions: { value: FilterMode; label: string }[] = [
+  { value: "stickers_only", label: "Stickers" },
+  { value: "media_only", label: "Images & video" },
+  { value: "both", label: "Both" },
+];
+
+interface ImporterTabProps {
+  onStickerAdded: () => void;
+  onDone: () => void;
+}
+
+export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone }) => {
+  const [filterMode, setFilterMode] = useState<FilterMode>("stickers_only");
   const [stagedQueue, setStagedQueue] = useState<StagedItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentTag, setCurrentTag] = useState("");
   const [fitMode, setFitMode] = useState<"fit" | "crop">("fit");
   const [isUploading, setIsUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [similarStickers, setSimilarStickers] = useState<StickerRecord[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -17,18 +32,14 @@ export const ImporterTab: React.FC<{ onStickerAdded?: () => void }> = ({ onStick
 
   const currentItem = stagedQueue[currentIndex];
 
-  // Sync current tag input whenever current item changes
   useEffect(() => {
     if (currentItem) {
       setCurrentTag(currentItem.suggestedTag || "");
-      if (tagInputRef.current) {
-        tagInputRef.current.focus();
-        tagInputRef.current.select();
-      }
+      tagInputRef.current?.focus();
+      tagInputRef.current?.select();
     }
   }, [currentIndex, stagedQueue]);
 
-  // Query live similar stickers
   useEffect(() => {
     if (!currentTag.trim()) {
       setSimilarStickers([]);
@@ -36,7 +47,7 @@ export const ImporterTab: React.FC<{ onStickerAdded?: () => void }> = ({ onStick
     }
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/stickers?search=${encodeURIComponent(currentTag)}`);
+        const res = await fetch(`${SERVER}/api/stickers?search=${encodeURIComponent(currentTag)}`);
         const data = await res.json();
         setSimilarStickers(data.stickers || []);
       } catch {
@@ -51,58 +62,53 @@ export const ImporterTab: React.FC<{ onStickerAdded?: () => void }> = ({ onStick
     setErrorMsg(null);
 
     const isArchive = file.name.endsWith(".zip") || file.name.endsWith(".wastickers");
-
     const formData = new FormData();
     formData.append("file", file);
 
     try {
       if (isArchive) {
         formData.append("filterMode", filterMode);
-        const res = await fetch("/api/staging/upload-zip", {
-          method: "POST",
-          body: formData,
-        });
-        if (!res.ok) throw new Error("Failed to unpack archive");
+        const res = await fetch(`${SERVER}/api/staging/upload-zip`, { method: "POST", body: formData });
+        if (!res.ok) throw new Error("Couldn't unpack that archive.");
         const data = await res.json();
         if (data.items && data.items.length > 0) {
           setStagedQueue(data.items);
           setCurrentIndex(0);
         } else {
-          setErrorMsg("No matching files found in archive for chosen filter mode.");
+          setErrorMsg("Nothing in that archive matches the selected type. Try another filter.");
         }
       } else {
-        // Direct single file upload
         formData.append("mode", "fit");
-        const res = await fetch("/api/stickers/upload", {
-          method: "POST",
-          body: formData,
-        });
-        if (!res.ok) throw new Error("Failed to upload sticker");
-        onStickerAdded?.();
+        const res = await fetch(`${SERVER}/api/stickers/upload`, { method: "POST", body: formData });
+        if (!res.ok) throw new Error("Couldn't convert that file into a sticker.");
+        onStickerAdded();
+        onDone();
       }
     } catch (err: any) {
-      setErrorMsg(err.message || "Upload failed");
+      setErrorMsg(
+        err instanceof TypeError ? "Can't reach the Sti-Key server on port 3001." : err.message || "Upload failed."
+      );
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
+  const advanceQueue = () => {
+    setStagedQueue((prev) => prev.filter((_, idx) => idx !== currentIndex));
+    if (currentIndex >= stagedQueue.length - 1) setCurrentIndex(0);
+  };
+
   const handleCommit = async () => {
     if (!currentItem) return;
     try {
-      const res = await fetch("/api/staging/commit", {
+      const res = await fetch(`${SERVER}/api/staging/commit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          stagedId: currentItem.id,
-          tag: currentTag.trim(),
-          mode: fitMode,
-        }),
+        body: JSON.stringify({ stagedId: currentItem.id, tag: currentTag.trim(), mode: fitMode }),
       });
-
       if (res.ok) {
-        onStickerAdded?.();
+        onStickerAdded();
         advanceQueue();
       }
     } catch (err) {
@@ -113,240 +119,185 @@ export const ImporterTab: React.FC<{ onStickerAdded?: () => void }> = ({ onStick
   const handleSkip = async () => {
     if (!currentItem) return;
     try {
-      await fetch(`/api/staging/${currentItem.id}`, { method: "DELETE" });
+      await fetch(`${SERVER}/api/staging/${currentItem.id}`, { method: "DELETE" });
       advanceQueue();
     } catch (err) {
       console.error("Failed to skip item", err);
     }
   };
 
-  const advanceQueue = () => {
-    setStagedQueue((prev) => prev.filter((_, idx) => idx !== currentIndex));
-    if (currentIndex >= stagedQueue.length - 1) {
-      setCurrentIndex(0);
-    }
-  };
+  if (!currentItem) {
+    return (
+      <div className="p-3 rise">
+        <input
+          type="file"
+          ref={fileInputRef}
+          onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
+          accept=".zip,.wastickers,.webp,.png,.jpg,.jpeg,.gif,.mp4"
+          className="hidden"
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) handleFileUpload(file);
+          }}
+          disabled={isUploading}
+          className={`w-full rounded-xl border-2 border-dashed px-4 py-10 text-center transition-colors ${
+            dragging ? "border-accent bg-accent-soft" : "border-line hover:bg-panel"
+          }`}
+        >
+          <UploadCloud className="w-7 h-7 mx-auto text-accent" />
+          <p className="mt-3 text-[15px] font-medium">
+            {isUploading ? "Unpacking..." : "Drop a pack or image here"}
+          </p>
+          <p className="mt-1 text-[13px] text-muted">
+            .zip or .wastickers packs, or a single webp, png, gif or mp4
+          </p>
+        </button>
+
+        <fieldset className="mt-5">
+          <legend className="px-1 text-[13px] text-muted">From packs, import</legend>
+          <div className="mt-2 flex gap-1.5">
+            {filterOptions.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => setFilterMode(opt.value)}
+                aria-pressed={filterMode === opt.value}
+                className={`h-8 px-3 rounded-full text-[13px] transition-colors ${
+                  filterMode === opt.value
+                    ? "bg-accent-soft text-fg font-medium"
+                    : "bg-panel text-muted hover:text-fg"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {errorMsg && (
+          <p className="mt-4 flex items-start gap-2 text-[13px] text-danger" role="alert">
+            <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+            {errorMsg}
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  const previewSrc = `${SERVER}/staging/${currentItem.filePath.split("/storage/staging/")[1]}`;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
-      {/* Upload Header Box */}
-      {stagedQueue.length === 0 ? (
-        <div className="space-y-6">
-          <div className="border-2 border-dashed border-slate-800 hover:border-slate-700 bg-slate-950/60 rounded-3xl p-12 text-center transition-colors">
-            <input
-              type="file"
-              ref={fileInputRef}
-              onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
-              accept=".zip,.wastickers,.webp,.png,.jpg,.jpeg,.gif,.mp4"
-              className="hidden"
-            />
-            <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center mx-auto mb-4 text-emerald-400 shadow-inner">
-              <UploadCloud className="w-8 h-8" />
-            </div>
-            <h2 className="text-base font-semibold text-slate-100">Upload Stickers or Bulk Archive</h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-              Drop your WhatsApp sticker export (.zip, .wastickers) or direct media files (.webp, .png, .gif, .mp4).
-            </p>
+    <div className="p-3 rise" key={currentItem.id}>
+      <div className="flex items-center justify-between px-1">
+        <p className="text-[13px] text-muted tabular-nums">
+          {currentIndex + 1} of {stagedQueue.length}
+        </p>
+        <button
+          type="button"
+          onClick={() => setStagedQueue([])}
+          className="flex items-center gap-1 h-7 px-2 -mr-1 rounded-full text-[13px] text-muted hover:bg-panel hover:text-fg"
+        >
+          <X className="w-3.5 h-3.5" />
+          Discard rest
+        </button>
+      </div>
 
-            {/* Filter Mode Selector */}
-            <div className="inline-flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800 mt-6 text-xs">
-              <button
-                type="button"
-                onClick={() => setFilterMode("stickers_only")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  filterMode === "stickers_only"
-                    ? "bg-slate-800 text-slate-100 font-medium"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Stickers Only (.webp)
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterMode("media_only")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  filterMode === "media_only"
-                    ? "bg-slate-800 text-slate-100 font-medium"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Raw Media (Images / Video)
-              </button>
-              <button
-                type="button"
-                onClick={() => setFilterMode("both")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  filterMode === "both"
-                    ? "bg-slate-800 text-slate-100 font-medium"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Both
-              </button>
-            </div>
-
-            <div className="mt-6">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={isUploading}
-                className="px-6 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs rounded-xl shadow-lg shadow-emerald-500/20 transition-all inline-flex items-center gap-2"
-              >
-                {isUploading ? (
-                  <span>Unpacking files...</span>
-                ) : (
-                  <>
-                    <FolderArchive className="w-4 h-4" />
-                    <span>Select Archive or Image</span>
-                  </>
-                )}
-              </button>
-            </div>
-
-            {errorMsg && (
-              <div className="mt-4 flex items-center justify-center gap-2 text-xs text-rose-400">
-                <AlertCircle className="w-4 h-4" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-          </div>
+      <div className="mt-2 relative aspect-square rounded-xl bg-panel flex items-center justify-center p-6">
+        {currentItem.isAnimated ? (
+          <video src={previewSrc} autoPlay loop muted playsInline className="max-w-full max-h-full object-contain" />
+        ) : (
+          <img src={previewSrc} alt="Staged sticker" className="max-w-full max-h-full object-contain" />
+        )}
+        <div className="absolute bottom-2 right-2 flex rounded-full bg-bg p-0.5 text-[12px]">
+          {(["fit", "crop"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setFitMode(m)}
+              aria-pressed={fitMode === m}
+              className={`h-6 px-2.5 rounded-full capitalize ${
+                fitMode === m ? "bg-accent text-accent-fg font-medium" : "text-muted"
+              }`}
+            >
+              {m}
+            </button>
+          ))}
         </div>
-      ) : (
-        /* Flashcard Tagging Queue */
-        <div className="bg-slate-950/80 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-xl">
-          <div className="flex items-center justify-between mb-6 pb-4 border-b border-slate-800">
-            <div>
-              <span className="text-xs uppercase tracking-wider text-emerald-400 font-semibold">
-                Staging Queue
-              </span>
-              <h3 className="text-sm font-bold text-slate-200">
-                Sticker {currentIndex + 1} of {stagedQueue.length}
-              </h3>
-            </div>
+      </div>
+      <p className="mt-1.5 px-1 text-[12px] text-muted truncate">{currentItem.fileName}</p>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setFitMode(fitMode === "fit" ? "crop" : "fit")}
-                className="px-3 py-1 bg-slate-900 border border-slate-800 rounded-lg text-xs font-medium text-slate-300 hover:text-slate-100"
-              >
-                Mode: {fitMode.toUpperCase()}
-              </button>
-              <button
-                type="button"
-                onClick={() => setStagedQueue([])}
-                className="p-1.5 text-slate-400 hover:text-slate-200 rounded-lg hover:bg-slate-800"
-                title="Discard all remaining"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+      <label className="block mt-4 px-1 text-[13px] text-muted" htmlFor="stage-tag">
+        Tag
+      </label>
+      <div className="mt-1 flex items-center rounded-lg bg-panel px-3 focus-within:ring-2 focus-within:ring-accent">
+        <span className="text-accent font-semibold">.</span>
+        <input
+          id="stage-tag"
+          ref={tagInputRef}
+          type="text"
+          value={currentTag}
+          onChange={(e) => setCurrentTag(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleCommit();
+            if (e.key === "Escape") handleSkip();
+          }}
+          placeholder="cat_laugh"
+          className="flex-1 h-10 bg-transparent pl-0.5 text-[15px] text-fg placeholder:text-muted focus:outline-none"
+        />
+      </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
-            {/* Media Preview Box */}
-            <div className="aspect-square bg-slate-900/60 border border-slate-800/80 rounded-2xl flex items-center justify-center p-4 relative overflow-hidden">
-              {currentItem.isAnimated ? (
-                <video
-                  src={`/staging/${currentItem.filePath.split("/storage/staging/")[1]}`}
-                  autoPlay
-                  loop
-                  muted
-                  playsInline
-                  className="max-w-full max-h-full object-contain"
-                />
-              ) : (
+      {similarStickers.length > 0 && (
+        <div className="mt-3">
+          <p className="px-1 text-[12px] text-muted">Already in your library, tap to reuse the tag</p>
+          <div className="mt-1.5 flex gap-1 overflow-x-auto pb-1">
+            {similarStickers.slice(0, 8).map((sim) => (
+              <button
+                key={sim.id}
+                type="button"
+                onClick={() => setCurrentTag(sim.tag)}
+                className="flex-shrink-0 w-16 rounded-lg p-1 hover:bg-panel"
+                title={`.${sim.tag}`}
+              >
                 <img
-                  src={`/staging/${currentItem.filePath.split("/storage/staging/")[1]}`}
-                  alt="Staged preview"
-                  className="max-w-full max-h-full object-contain filter drop-shadow-md"
+                  src={`${SERVER}/stickers/${sim.file_path}`}
+                  alt={sim.tag}
+                  className="w-12 h-12 mx-auto object-contain"
                 />
-              )}
-
-              <div className="absolute bottom-2 left-2 text-[10px] text-slate-400 bg-slate-950/80 px-2 py-0.5 rounded backdrop-blur">
-                {currentItem.fileName}
-              </div>
-            </div>
-
-            {/* Tagging Controls */}
-            <div className="space-y-6">
-              <div>
-                <label className="block text-xs font-medium text-slate-300 mb-2">
-                  Assign Trigger Tag
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-emerald-400 font-bold text-sm">
-                    .
-                  </span>
-                  <input
-                    ref={tagInputRef}
-                    type="text"
-                    value={currentTag}
-                    onChange={(e) => setCurrentTag(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleCommit();
-                      if (e.key === "Escape") handleSkip();
-                    }}
-                    placeholder="tag_name (e.g. cat, laugh)"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-7 pr-4 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Press <kbd className="px-1 bg-slate-800 rounded text-slate-300">Enter</kbd> to save, or <kbd className="px-1 bg-slate-800 rounded text-slate-300">Esc</kbd> to skip.
-                </p>
-              </div>
-
-              {/* Live Similarity Preview Strip */}
-              {similarStickers.length > 0 && (
-                <div>
-                  <div className="text-[11px] font-medium text-slate-400 mb-2 flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-amber-400" />
-                    <span>Existing Similar Stickers:</span>
-                  </div>
-                  <div className="flex gap-2 overflow-x-auto pb-2">
-                    {similarStickers.slice(0, 5).map((sim) => (
-                      <div
-                        key={sim.id}
-                        onClick={() => setCurrentTag(sim.tag)}
-                        className="cursor-pointer bg-slate-900 border border-slate-800 rounded-xl p-1.5 flex-shrink-0 w-16 text-center hover:border-emerald-500 transition-colors"
-                        title={`Click to reuse tag: .${sim.tag}`}
-                      >
-                        <img
-                          src={`/stickers/${sim.file_path}`}
-                          alt={sim.tag}
-                          className="w-12 h-12 object-contain mx-auto"
-                        />
-                        <span className="text-[9px] text-slate-400 truncate block mt-1">
-                          {sim.tag}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="flex items-center gap-3 pt-4 border-t border-slate-800/80">
-                <button
-                  type="button"
-                  onClick={handleCommit}
-                  className="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs rounded-xl shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-1.5"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>Save Sticker (Enter)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSkip}
-                  className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 text-xs rounded-xl border border-slate-800 transition-all"
-                >
-                  Skip (Esc)
-                </button>
-              </div>
-            </div>
+                <span className="block mt-0.5 text-[11px] text-muted truncate">.{sim.tag}</span>
+              </button>
+            ))}
           </div>
         </div>
       )}
+
+      <div className="mt-5 flex gap-2">
+        <button
+          type="button"
+          onClick={handleCommit}
+          className="flex-1 h-10 rounded-full bg-accent text-accent-fg text-[14px] font-medium hover:brightness-110"
+        >
+          Save
+        </button>
+        <button
+          type="button"
+          onClick={handleSkip}
+          className="h-10 px-5 rounded-full text-[14px] text-accent font-medium hover:bg-panel"
+        >
+          Skip
+        </button>
+      </div>
+      <p className="mt-2 text-center text-[12px] text-muted">Enter saves, Esc skips</p>
     </div>
   );
 };

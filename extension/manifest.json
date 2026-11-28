@@ -7,13 +7,28 @@
     "128": "icon.png"
   },
   "permissions": [
-    "storage"
+    "storage",
+    "sidePanel"
   ],
   "host_permissions": [
     "http://localhost:3001/*",
     "http://127.0.0.1:3001/*",
     "https://web.whatsapp.com/*"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "action": {
+    "default_title": "Open Sti-Key"
+  },
+  "side_panel": {
+    "default_path": "dashboard/index.html"
+  },
+  "sidebar_action": {
+    "default_panel": "dashboard/index.html",
+    "default_title": "Sti-Key",
+    "open_at_install": false
+  },
   "background": {
     "scripts": ["background.js"],
     "service_worker": "background.js"

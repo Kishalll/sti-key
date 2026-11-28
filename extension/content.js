@@ -177,37 +177,16 @@
     };
   }
 
-  function reportDomDiagnostics() {
-    try {
-      const allDataIds = Array.from(document.querySelectorAll("#main [data-id], [data-id]"))
-        .slice(-15)
-        .map((el) => el.getAttribute("data-id"));
-
-      const headerEl = document.querySelector("#main header");
-      const headerSummary = headerEl ? {
-        title: headerEl.innerText?.slice(0, 150),
-        imgSrc: headerEl.querySelector("img")?.getAttribute("src")?.slice(0, 150),
-      } : "NO_MAIN_HEADER";
-
-      const mainEl = document.querySelector("#main");
-      const footerEl = document.querySelector("#main footer, footer");
-
-      const diagData = {
-        timestamp: Date.now(),
-        mainExists: Boolean(mainEl),
-        footerExists: Boolean(footerEl),
-        dataIdCount: document.querySelectorAll("#main [data-id]").length,
-        recentDataIds: allDataIds,
-        headerSummary,
-      };
-
-      console.log("[Sti-Key DOM Diagnostics]:", diagData);
-      extensionApi.runtime.sendMessage({
-        type: "DEBUG_DOM",
-        data: diagData,
-      });
-    } catch (err) {
-      console.error("[Sti-Key DOM Diagnostics Error]:", err);
+  // Match WhatsApp's own surface: use its background and pick light or dark from it
+  function applyWhatsAppTheme(el) {
+    for (; el; el = el.parentElement) {
+      const color = getComputedStyle(el).backgroundColor;
+      const rgb = color.match(/[\d.]+/g)?.map(Number);
+      if (!rgb || (rgb.length === 4 && rgb[3] === 0)) continue;
+      const luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+      pickerElem.dataset.theme = luminance < 0.5 ? "dark" : "light";
+      pickerElem.style.setProperty("--sk-bg", color);
+      return;
     }
   }
 
@@ -231,40 +210,37 @@
     const footer = document.querySelector("#main footer") || document.querySelector("footer");
     if (footer) {
       const rect = footer.getBoundingClientRect();
-      pickerElem.style.bottom = `${window.innerHeight - rect.top + 8}px`;
-      pickerElem.style.left = `${Math.max(16, rect.left + 16)}px`;
-      pickerElem.style.width = `${Math.min(680, rect.width - 32)}px`;
+      pickerElem.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+      pickerElem.style.left = `${rect.left + 12}px`;
+      pickerElem.style.maxWidth = `${rect.width - 24}px`;
+      applyWhatsAppTheme(footer);
     }
 
+    const chosen = activeCandidates[selectedIndex];
+    const count = activeCandidates.length;
     pickerElem.innerHTML = `
-      <div class="stikey-header">
-        <div class="stikey-title">
-          <span class="stikey-badge">.${activeQuery}</span>
-          <span>Select Sticker</span>
-        </div>
-        <div class="stikey-hint">Enter / Tab to send · Arrows to navigate · Esc to close</div>
-      </div>
-      <div class="stikey-candidates-row">
+      <div class="stikey-strip">
         ${activeCandidates
           .map(
             (stk, idx) => `
-          <div class="stikey-card ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}">
-            <img src="${stk.dataUrl || stk.file_path}" alt="${stk.tag}" class="stikey-img" />
-            <span class="stikey-tag-label">.${stk.tag}</span>
-          </div>
+          <button type="button" class="stikey-item ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}" aria-label=".${stk.tag}">
+            <img src="${stk.dataUrl || stk.file_path}" alt="" class="stikey-img" />
+          </button>
         `
           )
           .join("")}
+      </div>
+      <div class="stikey-meta">
+        <span class="stikey-tag">.${chosen.tag}${count > 1 ? `<span class="stikey-count">${selectedIndex + 1}/${count}</span>` : ""}</span>
+        <span class="stikey-hint">Enter to send, Esc to close</span>
       </div>
     `;
 
     pickerElem.style.display = "block";
     isPickerOpen = true;
+    pickerElem.querySelector(".stikey-selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
-    // Report live DOM diagnostic snapshot to server
-    reportDomDiagnostics();
-
-    const cards = pickerElem.querySelectorAll(".stikey-card");
+    const cards = pickerElem.querySelectorAll(".stikey-item");
     cards.forEach((card) => {
       card.addEventListener("mousedown", (e) => {
         e.preventDefault();
@@ -366,8 +342,8 @@
       console.warn("[Sti-Key] No destination chat detected. Aborting dispatch.");
       const hint = pickerElem?.querySelector(".stikey-hint");
       if (hint) {
-        hint.textContent = "Chat not detected. Click anywhere in chat messages to focus.";
-        hint.style.color = "#f87171";
+        hint.textContent = "Can't tell which chat this is. Click a message, then try again.";
+        hint.classList.add("stikey-error");
       }
       return;
     }

@@ -76,7 +76,7 @@ User replies ".save [tag]" to a sticker
 
 ```text
 sti-key/
-├── client/              # React 19 + Vite 6 + Tailwind CSS v4 dashboard
+├── client/              # React 19 + Vite 6 + Tailwind CSS v4 dashboard, built into extension/dashboard
 │   ├── src/
 │   │   ├── components/  # Header, Library, Importer, WhatsApp, PickerOverlay, Toasts
 │   │   ├── hooks/       # useWebSocket hook for real-time events
@@ -97,7 +97,9 @@ sti-key/
 ├── extension/           # Cross-browser extension for WhatsApp Web (Chromium & Firefox)
 │   ├── manifest.json    # Manifest V3 extension configuration
 │   ├── content.js       # In-chat floating picker and direct dispatch interceptor
-│   ├── content.css      # Dark glassmorphism overlay styles
+│   ├── content.css      # Picker strip styles, follows WhatsApp light/dark
+│   ├── background.js    # Talks to the server, opens the side panel
+│   ├── dashboard/       # Built side panel UI (generated, git-ignored)
 │   └── icon.png         # Extension icon
 │
 ├── userscript/          # Userscript alternative for Tampermonkey / Violentmonkey
@@ -139,17 +141,9 @@ sti-key/
    ```bash
    npm run dev
    ```
-   This starts:
-   - Backend REST and WebSocket server on `http://localhost:3001`
-   - Frontend web dashboard on `http://localhost:5173`
+   This starts the backend on `http://localhost:3001` and rebuilds the dashboard into `extension/dashboard/` whenever you edit the client. Run `npm run build:client` once if you only want the build.
 
-3. Link your WhatsApp account:
-   - Open `http://localhost:5173` in your browser.
-   - Go to the **WhatsApp** tab.
-   - Scan the displayed QR code with your phone (Settings > Linked Devices > Link a Device).
-   - Once linked, the status pill turns green.
-
-4. Install the WhatsApp Web Extension (Chromium & Firefox):
+3. Install the WhatsApp Web Extension (Chromium & Firefox):
    - **For Chrome / Brave / Edge:**
      1. Open `chrome://extensions/` and toggle **Developer mode** on (top right).
      2. Click **Load unpacked** and select the `extension/` folder in this repository.
@@ -157,9 +151,14 @@ sti-key/
      1. Open `about:debugging#/runtime/this-firefox`.
      2. Click **Load Temporary Add-on...** and select `extension/manifest.json`.
    - **Alternative (Userscript via Tampermonkey / Violentmonkey):**
-     Open `userscript/sti-key.user.js` and install it directly into your userscript manager.
+     Open `userscript/sti-key.user.js` and install it directly into your userscript manager. It only has the in-chat picker, not the dashboard.
 
-Once installed, open `web.whatsapp.com`. Whenever you type `.tag` (such as `.cat`), the floating sticker picker appears directly above your WhatsApp typing bar. Pressing Enter or clicking a sticker clears your input and dispatches the sticker directly into the active chat without ever posting or deleting text.
+4. Link your WhatsApp account:
+   - Click the Sti-Key toolbar icon. The dashboard opens in the side panel (sidebar on Firefox).
+   - Click the status dot in the header, then **Connect**.
+   - Scan the QR code with your phone (Settings > Linked devices > Link a device). The dot turns green once linked.
+
+Once installed, open `web.whatsapp.com`. Whenever you type `.tag` (such as `.cat`), a strip of matching stickers appears above your WhatsApp typing bar. Pressing Enter or clicking a sticker clears your input and dispatches the sticker directly into the active chat without ever posting or deleting text.
 
 ---
 
@@ -169,11 +168,11 @@ From the project root:
 
 | Command | Action |
 | --- | --- |
-| `npm run dev` | Concurrently launches backend server and frontend Vite dashboard. |
+| `npm run dev` | Runs the backend and rebuilds the extension dashboard on change. Reload the side panel to see UI edits. |
 | `npm test` | Runs the complete unified verification test suite across all subsystems. |
 | `npm run build` | Compiles TypeScript for backend and builds production assets for frontend. |
 | `npm run dev:server` | Runs backend server only with live TypeScript reloading (`tsx`). |
-| `npm run dev:client` | Runs frontend Vite dev server only. |
+| `npm run dev:client` | Rebuilds the extension dashboard on change, without the backend. |
 
 ---
 

@@ -1,5 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { WhatsAppStatus, ActivePicker, ToastMessage } from "../types";
+import { SERVER, WS_URL } from "../config";
+
+// HTTP fallback so the status is right even when the socket can't connect
+async function fetchStatus() {
+  const res = await fetch(`${SERVER}/api/whatsapp/status`);
+  return (await res.json()) as { status: WhatsAppStatus; qrDataUrl: string | null };
+}
 
 export function useWebSocket() {
   const [status, setStatus] = useState<WhatsAppStatus>("disconnected");
@@ -8,17 +15,24 @@ export function useWebSocket() {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const wsRef = useRef<WebSocket | null>(null);
 
+  const refreshStatus = useCallback(async () => {
+    try {
+      const s = await fetchStatus();
+      setStatus(s.status);
+      setQrDataUrl(s.qrDataUrl);
+    } catch {
+      // Server down, the library view already says so
+    }
+  }, []);
+
   useEffect(() => {
     let unmounted = false;
     let reconnectTimeout: any;
 
     function connect() {
       if (unmounted) return;
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const host = window.location.hostname;
-      const wsUrl = `${protocol}//${host}:3001`;
-
-      const ws = new WebSocket(wsUrl);
+      refreshStatus();
+      const ws = new WebSocket(WS_URL);
       wsRef.current = ws;
 
       ws.onmessage = (event) => {
@@ -109,6 +123,7 @@ export function useWebSocket() {
     qrDataUrl,
     activePicker,
     toasts,
+    refreshStatus,
     selectSticker,
     cancelPicker,
     dismissToast,

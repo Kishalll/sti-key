@@ -5,6 +5,7 @@ import makeWASocket, {
   jidNormalizedUser,
   type WASocket,
   type WAMessage,
+  type Contact,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import qrcode from "qrcode";
@@ -15,6 +16,9 @@ import { wsService } from "../ws/WebSocketService.js";
 import { tagIndex } from "./TagIndexService.js";
 import { mediaConverter } from "./MediaConverterService.js";
 import { StickerRecord } from "../types/index.js";
+import { db } from "../db/index.js";
+
+const MESSAGE_ID_LIMIT = 50000;
 
 export interface PendingTrigger {
   triggerId: string;
@@ -61,6 +65,69 @@ export class WhatsAppService {
     wsService.onPickerCancel = (triggerId) => {
       this.handlePickerCancel(triggerId);
     };
+
+    this.loadChatCache();
+  }
+
+  private loadChatCache(): void {
+    const rows = db.prepare("SELECT jid, name FROM chats").all() as { jid: string; name: string }[];
+    for (const row of rows) this.knownChats.set(row.jid, row.name);
+    db.prepare(
+      `DELETE FROM message_chats WHERE seen_at < (
+        SELECT seen_at FROM message_chats ORDER BY seen_at DESC LIMIT 1 OFFSET ${MESSAGE_ID_LIMIT}
+      )`
+    ).run();
+    console.log(`[WA CACHE] Loaded ${rows.length} known chats`);
+  }
+
+  private inTransaction(fn: () => void): void {
+    db.exec("BEGIN");
+    try {
+      fn();
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      console.error("[WA CACHE ERROR]", err);
+    }
+  }
+
+  // Saved contact names and group subjects win, push names only fill gaps
+  private rememberChat(jid: string | null | undefined, name: string | null | undefined, weak = false): void {
+    if (!jid || !name) return;
+    const current = this.knownChats.get(jid);
+    if (current === name || (weak && current)) return;
+    this.knownChats.set(jid, name);
+    db.prepare(
+      "INSERT INTO chats (jid, name) VALUES (?, ?) ON CONFLICT(jid) DO UPDATE SET name = excluded.name"
+    ).run(jid, name);
+  }
+
+  // A contact can show up as its phone JID or its LID, remember both
+  private rememberContact(contact: Partial<Contact>): void {
+    const name = contact.name || contact.notify;
+    const weak = !contact.name;
+    for (const jid of new Set([contact.id, contact.lid, contact.phoneNumber])) {
+      this.rememberChat(jid, name, weak);
+    }
+  }
+
+  private rememberMessages(messages: WAMessage[]): void {
+    const insert = db.prepare("INSERT OR IGNORE INTO message_chats (msg_id, jid, seen_at) VALUES (?, ?, ?)");
+    const now = Date.now();
+    this.inTransaction(() => {
+      for (const m of messages) {
+        if (m.key.id && m.key.remoteJid) insert.run(m.key.id, m.key.remoteJid, now);
+      }
+    });
+  }
+
+  private chatForMessageId(msgId: string): string | null {
+    const cached = this.recentMessagesMap.get(msgId)?.key.remoteJid;
+    if (cached) return cached;
+    const row = db.prepare("SELECT jid FROM message_chats WHERE msg_id = ?").get(msgId) as
+      | { jid: string }
+      | undefined;
+    return row?.jid ?? null;
   }
 
   public parseMessage(msg: WAMessage): ParsedTrigger {
@@ -124,11 +191,9 @@ export class WhatsAppService {
     if (!this.sock) return;
     try {
       const groups = await this.sock.groupFetchAllParticipating();
-      for (const [jid, metadata] of Object.entries(groups)) {
-        if (metadata.subject) {
-          this.knownChats.set(jid, metadata.subject);
-        }
-      }
+      this.inTransaction(() => {
+        for (const [jid, metadata] of Object.entries(groups)) this.rememberChat(jid, metadata.subject);
+      });
       console.log(`[WA SYNC] Cached ${Object.keys(groups).length} participating groups in memory`);
     } catch (err) {
       console.error("[WA SYNC ERROR] Failed to fetch participating groups:", err);
@@ -175,28 +240,34 @@ export class WhatsAppService {
         }
       });
 
+      // Full contact list and recent history only arrive right after linking
+      this.sock.ev.on("messaging-history.set", ({ chats, contacts, messages }) => {
+        this.inTransaction(() => {
+          for (const chat of chats) this.rememberChat(chat.id, chat.name);
+          for (const contact of contacts) this.rememberContact(contact);
+        });
+        this.rememberMessages(messages);
+        console.log(
+          `[WA SYNC] History: ${chats.length} chats, ${contacts.length} contacts, ${messages.length} messages`
+        );
+      });
+
       this.sock.ev.on("chats.upsert", (chats) => {
-        for (const chat of chats) {
-          if (chat.id && chat.name) {
-            this.knownChats.set(chat.id, chat.name);
-          }
-        }
+        this.inTransaction(() => {
+          for (const chat of chats) this.rememberChat(chat.id, chat.name);
+        });
       });
 
       this.sock.ev.on("contacts.upsert", (contacts) => {
-        for (const contact of contacts) {
-          if (contact.id && (contact.name || contact.notify)) {
-            this.knownChats.set(contact.id, contact.name || contact.notify || "");
-          }
-        }
+        this.inTransaction(() => {
+          for (const contact of contacts) this.rememberContact(contact);
+        });
       });
 
       this.sock.ev.on("contacts.update", (updates) => {
-        for (const update of updates) {
-          if (update.id && (update.name || update.notify)) {
-            this.knownChats.set(update.id, update.name || update.notify || "");
-          }
-        }
+        this.inTransaction(() => {
+          for (const update of updates) this.rememberContact(update);
+        });
       });
 
       this.sock.ev.on("messages.upsert", async ({ messages, type }) => {
@@ -208,13 +279,14 @@ export class WhatsAppService {
               if (oldestKey) this.recentMessagesMap.delete(oldestKey);
             }
           }
-          if (msg.key.remoteJid) {
-            this.lastActiveJid = msg.key.remoteJid;
-            if (msg.pushName) {
-              this.knownChats.set(msg.key.remoteJid, msg.pushName);
-            }
+          const jid = msg.key.remoteJid;
+          if (jid) {
+            this.lastActiveJid = jid;
+            // In groups pushName is the sender, and on our own messages it's us
+            if (!msg.key.fromMe && !jid.endsWith("@g.us")) this.rememberChat(jid, msg.pushName, true);
           }
         }
+        this.rememberMessages(messages);
 
         if (type !== "notify") return;
         for (const msg of messages) {
@@ -447,13 +519,11 @@ export class WhatsAppService {
     if (!targetJid && params.recentStanzaIds && Array.isArray(params.recentStanzaIds)) {
       for (let i = params.recentStanzaIds.length - 1; i >= 0; i--) {
         const stanzaId = params.recentStanzaIds[i];
-        if (this.recentMessagesMap.has(stanzaId)) {
-          const matchedMsg = this.recentMessagesMap.get(stanzaId);
-          if (matchedMsg?.key.remoteJid) {
-            targetJid = matchedMsg.key.remoteJid;
-            console.log(`[WA DIRECT SEND SUCCESS] Matched destination JID ${targetJid} from active stanzaId ${stanzaId}`);
-            break;
-          }
+        const jid = this.chatForMessageId(stanzaId);
+        if (jid) {
+          targetJid = jid;
+          console.log(`[WA DIRECT SEND SUCCESS] Matched destination JID ${targetJid} from active stanzaId ${stanzaId}`);
+          break;
         }
       }
     }

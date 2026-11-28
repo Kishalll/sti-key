@@ -26,5 +26,17 @@ export function initDatabase(): void {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_stickers_tag ON stickers(tag);
+
+    -- What WhatsApp tells us about chats, kept across restarts so the extension can resolve them
+    CREATE TABLE IF NOT EXISTS chats (
+      jid TEXT PRIMARY KEY,
+      name TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS message_chats (
+      msg_id TEXT PRIMARY KEY,
+      jid TEXT NOT NULL,
+      seen_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_message_chats_seen ON message_chats(seen_at);
   `);
 }
