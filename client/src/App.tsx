@@ -16,6 +16,7 @@ export function App() {
     activePicker,
     toasts,
     refreshStatus,
+    notify,
     selectSticker,
     cancelPicker,
     dismissToast,
@@ -37,6 +38,7 @@ export function App() {
             version={libraryVersion}
             linked={status === "connected"}
             onLink={() => setView("link")}
+            onNotify={notify}
           />
         )}
         {view === "import" && (

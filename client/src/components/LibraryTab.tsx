@@ -2,14 +2,16 @@ import React, { useState, useEffect } from "react";
 import { Search, Film, Pencil, Trash2, X, Check } from "lucide-react";
 import { StickerRecord, TagIndexStats } from "../types";
 import { SERVER } from "../config";
+import { sendToOpenChat } from "../sendToChat";
 
 interface LibraryTabProps {
   version: number;
   linked: boolean;
   onLink: () => void;
+  onNotify: (status: "success" | "error", message: string) => void;
 }
 
-export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink }) => {
+export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink, onNotify }) => {
   const [stickers, setStickers] = useState<StickerRecord[]>([]);
   const [stats, setStats] = useState<TagIndexStats>({ totalStickers: 0, uniqueTags: 0 });
   const [search, setSearch] = useState("");
@@ -57,6 +59,15 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink 
       }
     } catch (err) {
       console.error("Failed to rename tag", err);
+    }
+  };
+
+  // Progress and "Sent" show above WhatsApp's chat bar, the panel only reports what stopped it
+  const handleSend = async (sticker: StickerRecord) => {
+    try {
+      await sendToOpenChat(sticker.id);
+    } catch (err: any) {
+      onNotify("error", err.message);
     }
   };
 
@@ -159,7 +170,14 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink 
                 className="group relative rounded-xl p-1.5 hover:bg-panel focus-within:bg-panel"
                 onMouseLeave={() => confirming && setConfirmDeleteId(null)}
               >
-                <div className="relative aspect-square flex items-center justify-center">
+                <button
+                  type="button"
+                  onClick={() => !isEditing && handleSend(sticker)}
+                  disabled={isEditing}
+                  title={`Send .${sticker.tag} to the open chat`}
+                  aria-label={`Send .${sticker.tag}`}
+                  className="relative w-full aspect-square flex items-center justify-center rounded-lg cursor-pointer active:scale-95 transition-transform disabled:cursor-default"
+                >
                   <img
                     src={`${SERVER}/stickers/${sticker.file_path}`}
                     alt={sticker.tag}
@@ -172,7 +190,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink 
                       aria-label="Animated"
                     />
                   )}
-                </div>
+                </button>
 
                 {isEditing ? (
                   <div className="mt-1 flex items-center">

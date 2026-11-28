@@ -158,7 +158,7 @@ sti-key/
    - Click the status dot in the header, then **Connect**.
    - Scan the QR code with your phone (Settings > Linked devices > Link a device). The dot turns green once linked.
 
-Once installed, open `web.whatsapp.com`. Whenever you type `.tag` (such as `.cat`), a strip of matching stickers appears above your WhatsApp typing bar. Pressing Enter or clicking a sticker clears your input and dispatches the sticker directly into the active chat without ever posting or deleting text.
+Once installed, open `web.whatsapp.com`. Whenever you type `.tag` (such as `.cat`), a strip of matching stickers appears above your WhatsApp typing bar, also mid-sentence (only the `.tag` is removed). You can also click any sticker in the side panel to send it to the open chat, replies included. Pressing Enter or clicking a sticker clears your input and dispatches the sticker directly into the active chat without ever posting or deleting text.
 
 ---
 

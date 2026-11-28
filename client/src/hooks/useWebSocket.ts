@@ -114,6 +114,13 @@ export function useWebSocket() {
     setActivePicker(null);
   }, []);
 
+  // Toasts raised by the panel itself, same look and timeout as server ones
+  const notify = useCallback((status: ToastMessage["status"], message: string) => {
+    const toast: ToastMessage = { id: `${Date.now()}-${Math.random()}`, status, message };
+    setToasts((prev) => [...prev, toast]);
+    setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== toast.id)), 4000);
+  }, []);
+
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
@@ -124,6 +131,7 @@ export function useWebSocket() {
     activePicker,
     toasts,
     refreshStatus,
+    notify,
     selectSticker,
     cancelPicker,
     dismissToast,

@@ -281,7 +281,19 @@
     const payload = pendingConfirm;
     pendingConfirm = null;
     hidePicker();
-    if (send && payload) dispatchSticker({ ...payload, allowUnquoted: true });
+    if (!send || !payload) return;
+    if (getActiveChatContext().chatTitle !== payload.chatTitle) {
+      showStatus("You switched chats, so nothing was sent.", { error: true, hideAfter: 3000 });
+      return;
+    }
+    dispatchSticker({ ...payload, allowUnquoted: true });
+  }
+
+  // Like WhatsApp's emoji bar: a click elsewhere or a chat switch closes the strip and any pending prompt
+  function dismissPicker() {
+    if (pendingConfirm) pendingConfirm = null;
+    else if (!isPickerOpen) return;
+    hidePicker();
   }
 
   // WhatsApp Web shows our sticker a few seconds after the server sends it, so say what's going on
@@ -359,13 +371,38 @@
 
     const cards = pickerElem.querySelectorAll(".stikey-item");
     cards.forEach((card) => {
+      const idx = parseInt(card.getAttribute("data-index") || "0", 10);
       card.addEventListener("mousedown", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const idx = parseInt(card.getAttribute("data-index") || "0", 10);
         commitSelection(idx);
       });
+      card.addEventListener("mouseenter", () => highlight(idx));
     });
+    pickerElem.querySelector(".stikey-strip").addEventListener(
+      "wheel",
+      (e) => {
+        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        e.preventDefault();
+        e.currentTarget.scrollLeft += e.deltaY;
+      },
+      { passive: false }
+    );
+  }
+
+  // Move the selection without re-rendering, so hovering doesn't jump the strip around
+  function highlight(idx) {
+    if (idx === selectedIndex) return;
+    selectedIndex = idx;
+    pickerElem.querySelectorAll(".stikey-item").forEach((card, i) => {
+      card.classList.toggle("stikey-selected", i === idx);
+    });
+    const chosen = activeCandidates[idx];
+    const tag = pickerElem.querySelector(".stikey-tag");
+    if (tag && chosen) {
+      const count = activeCandidates.length;
+      tag.innerHTML = `.${chosen.tag}${count > 1 ? `<span class="stikey-count">${idx + 1}/${count}</span>` : ""}`;
+    }
   }
 
   function hidePicker() {
@@ -378,34 +415,24 @@
     activeQuery = "";
   }
 
-  function clearWhatsAppInput(inputEl) {
-    if (!inputEl) return;
-    inputEl.focus();
+  // Only ".tag" goes, whatever else you typed stays in the box
+  function removeTagFromInput(query) {
+    const input = getChatInput();
+    const sel = window.getSelection();
+    if (!input || !sel?.rangeCount) return;
+    input.focus();
+    for (let i = 0; i < query.length + 1; i++) sel.modify("extend", "backward", "character");
+    if (sel.toString() === `.${query}`) document.execCommand("delete", false, null);
+    else sel.collapseToEnd();
+  }
 
-    try {
-      const range = document.createRange();
-      range.selectNodeContents(inputEl);
-      const sel = window.getSelection();
-      if (sel) {
-        sel.removeAllRanges();
-        sel.addRange(range);
-      }
-      document.execCommand("delete", false, null);
-    } catch {
-      inputEl.textContent = "";
-    }
-
-    const remaining = cleanInputText(inputEl.innerText || inputEl.textContent || "");
-    if (remaining.length > 0) {
-      inputEl.textContent = "";
-      inputEl.dispatchEvent(
-        new InputEvent("beforeinput", {
-          bubbles: true,
-          cancelable: true,
-          inputType: "deleteContentBackward",
-        })
-      );
-    }
+  function textBeforeCaret(input) {
+    const sel = window.getSelection();
+    if (!sel?.rangeCount || !input.contains(sel.focusNode)) return null;
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    range.setEnd(sel.focusNode, sel.focusOffset);
+    return range.toString();
   }
 
   function closeReplyPreviewIfOpen() {
@@ -427,52 +454,28 @@
     });
   }
 
-  async function commitSelection(idx) {
-    const chosen = activeCandidates[idx];
-    if (!chosen) {
-      hidePicker();
-      return;
+  function showPickerError(message) {
+    const hint = pickerElem?.querySelector(".stikey-hint");
+    if (hint) {
+      hint.textContent = message;
+      hint.classList.add("stikey-error");
+    } else {
+      showStatus(message, { error: true, hideAfter: 4000 });
     }
+  }
 
-    const inputEl = getChatInput();
+  // Shared by the .tag picker and the side panel, so both follow the same strict rules
+  function sendSticker(stickerId) {
     const ctx = getActiveChatContext();
-    console.log("[Sti-Key] Committing sticker selection:", {
-      tag: chosen.tag,
-      id: chosen.id,
-      ctx,
-    });
+    console.log("[Sti-Key] Sending sticker:", { stickerId, ctx });
 
-    const hasAnyIdentifier = Boolean(
-      ctx.chatJid ||
-      ctx.chatTitle ||
-      ctx.isSelfChat ||
-      (ctx.recentStanzaIds && ctx.recentStanzaIds.length > 0)
-    );
-
-    if (!hasAnyIdentifier) {
-      console.warn("[Sti-Key] No destination chat detected. Aborting dispatch.");
-      const hint = pickerElem?.querySelector(".stikey-hint");
-      if (hint) {
-        hint.textContent = "Can't tell which chat this is. Click a message, then try again.";
-        hint.classList.add("stikey-error");
-      }
-      return;
-    }
-
+    if (!document.querySelector("#main")) return { ok: false, error: "Open a chat in WhatsApp Web first." };
     if (ctx.replyUnclear) {
-      const hint = pickerElem?.querySelector(".stikey-hint");
-      if (hint) {
-        hint.textContent = "Can't tell which message you're replying to. Click it, then try again.";
-        hint.classList.add("stikey-error");
-      }
-      return;
+      return { ok: false, error: "Can't tell which message you're replying to. Click it, then try again." };
     }
-
-    clearWhatsAppInput(inputEl);
-    hidePicker();
 
     dispatchSticker({
-      stickerId: chosen.id,
+      stickerId,
       chatJid: ctx.chatJid,
       chatTitle: ctx.chatTitle,
       isSelfChat: ctx.isSelfChat,
@@ -482,6 +485,22 @@
       quotedSender: ctx.quotedSender,
       quotedText: ctx.quotedText,
     });
+    return { ok: true };
+  }
+
+  function commitSelection(idx) {
+    const chosen = activeCandidates[idx];
+    if (!chosen) {
+      hidePicker();
+      return;
+    }
+    const query = activeQuery;
+    const result = sendSticker(chosen.id);
+    if (!result.ok) {
+      showPickerError(result.error);
+      return;
+    }
+    removeTagFromInput(query);
   }
 
   // Track user clicks on message elements to capture quoted reply and chat context
@@ -512,8 +531,8 @@
         hidePicker();
       }
 
-      const text = cleanInputText(target.innerText || target.textContent || "");
-      const match = text.match(/^\.([a-zA-Z0-9_-]{1,32})$/);
+      const before = textBeforeCaret(target);
+      const match = before === null ? null : cleanInputText(before).match(/(?:^|\s)\.([a-zA-Z0-9_-]{1,32})$/);
 
       if (match) {
         const query = match[1];
@@ -535,6 +554,31 @@
     },
     true
   );
+
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      if (pickerElem && !pickerElem.contains(e.target)) dismissPicker();
+    },
+    true
+  );
+
+  // Keyboard chat switches move focus to a new message box
+  document.addEventListener(
+    "focusout",
+    (e) => {
+      if (e.target.closest?.("#main footer") && !pendingConfirm) dismissPicker();
+    },
+    true
+  );
+
+  // Side panel clicks land here and go through the same path as a typed .tag
+  extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message.type !== "PANEL_SEND") return;
+    const result = sendSticker(message.stickerId);
+    if (!result.ok) showStatus(result.error, { error: true, hideAfter: 4000 });
+    sendResponse(result);
+  });
 
   // Pre-send capture-phase keyboard interception
   window.addEventListener(
