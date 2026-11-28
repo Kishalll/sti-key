@@ -39,4 +39,10 @@ export function initDatabase(): void {
     );
     CREATE INDEX IF NOT EXISTS idx_message_chats_seen ON message_chats(seen_at);
   `);
+
+  // Full message (BufferJSON) so replies can quote it, added after the table first shipped
+  const columns = db.prepare("PRAGMA table_info(message_chats)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "message")) {
+    db.exec("ALTER TABLE message_chats ADD COLUMN message TEXT");
+  }
 }

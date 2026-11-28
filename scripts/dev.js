@@ -3,24 +3,29 @@ import path from "node:path";
 import process from "node:process";
 
 const rootDir = process.cwd();
+// Own process group per child, so cleanup can kill npm, the shell and node together
+const detached = process.platform !== "win32";
 
 console.log("Starting Sti-Key server and watching the extension dashboard build...");
 
-const server = spawn("npm", ["run", "dev"], {
-  cwd: path.join(rootDir, "server"),
-  stdio: "inherit",
-  shell: true,
-});
-
-const client = spawn("npm", ["run", "dev"], {
-  cwd: path.join(rootDir, "client"),
-  stdio: "inherit",
-  shell: true,
-});
+const children = ["server", "client"].map((dir) =>
+  spawn("npm", ["run", "dev"], {
+    cwd: path.join(rootDir, dir),
+    stdio: "inherit",
+    shell: true,
+    detached,
+  })
+);
 
 function cleanup() {
-  server.kill("SIGTERM");
-  client.kill("SIGTERM");
+  for (const child of children) {
+    try {
+      if (detached) process.kill(-child.pid, "SIGTERM");
+      else child.kill("SIGTERM");
+    } catch {
+      // Already gone
+    }
+  }
   process.exit(0);
 }
 

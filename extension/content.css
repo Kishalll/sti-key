@@ -113,3 +113,58 @@
 .stikey-hint.stikey-error {
   color: #f15c6d;
 }
+
+.stikey-confirm {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 10px;
+  font-size: 14px;
+}
+
+.stikey-confirm-text {
+  flex: 1;
+  margin-right: 8px;
+}
+
+.stikey-confirm-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--sk-muted);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.stikey-confirm-btn:hover,
+.stikey-confirm-btn:focus-visible {
+  background: var(--sk-hover);
+  color: var(--sk-fg);
+  outline: none;
+}
+
+.stikey-confirm-btn.stikey-yes {
+  background: var(--sk-accent);
+  color: #fff;
+}
+
+.stikey-confirm-btn.stikey-yes:hover {
+  filter: brightness(1.08);
+  background: var(--sk-accent);
+  color: #fff;
+}
+
+.stikey-status {
+  padding: 8px 14px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--sk-fg);
+}
+
+.stikey-status.stikey-error {
+  color: #f15c6d;
+}

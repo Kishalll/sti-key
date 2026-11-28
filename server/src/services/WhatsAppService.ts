@@ -3,6 +3,7 @@ import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   jidNormalizedUser,
+  BufferJSON,
   type WASocket,
   type WAMessage,
   type Contact,
@@ -19,6 +20,11 @@ import { StickerRecord } from "../types/index.js";
 import { db } from "../db/index.js";
 
 const MESSAGE_ID_LIMIT = 50000;
+
+export type QuoteLevel = "full" | "text" | "none";
+
+// Thrown before sending when a reply was asked for but can't be attached
+export class QuoteUnavailableError extends Error {}
 
 export interface PendingTrigger {
   triggerId: string;
@@ -112,13 +118,28 @@ export class WhatsAppService {
   }
 
   private rememberMessages(messages: WAMessage[]): void {
-    const insert = db.prepare("INSERT OR IGNORE INTO message_chats (msg_id, jid, seen_at) VALUES (?, ?, ?)");
+    // A relink re-sends history, so fill in content for rows stored without it
+    const upsert = db.prepare(
+      `INSERT INTO message_chats (msg_id, jid, seen_at, message) VALUES (?, ?, ?, ?)
+       ON CONFLICT(msg_id) DO UPDATE SET message = COALESCE(message_chats.message, excluded.message)`
+    );
     const now = Date.now();
     this.inTransaction(() => {
       for (const m of messages) {
-        if (m.key.id && m.key.remoteJid) insert.run(m.key.id, m.key.remoteJid, now);
+        if (!m.key.id || !m.key.remoteJid) continue;
+        const body = m.message ? JSON.stringify(m, BufferJSON.replacer) : null;
+        upsert.run(m.key.id, m.key.remoteJid, now, body);
       }
     });
+  }
+
+  private loadMessage(msgId: string): WAMessage | null {
+    const cached = this.recentMessagesMap.get(msgId);
+    if (cached?.message) return cached;
+    const row = db.prepare("SELECT message FROM message_chats WHERE msg_id = ?").get(msgId) as
+      | { message: string | null }
+      | undefined;
+    return row?.message ? (JSON.parse(row.message, BufferJSON.reviver) as WAMessage) : null;
   }
 
   private chatForMessageId(msgId: string): string | null {
@@ -453,7 +474,9 @@ export class WhatsAppService {
     quotedStanzaId?: string;
     quotedParticipant?: string;
     quotedFromMe?: boolean;
-  }): Promise<boolean> {
+    quotedText?: string;
+    allowUnquoted?: boolean;
+  }): Promise<QuoteLevel> {
     console.log(`[WA DIRECT SEND START] Dispatch request for sticker ${params.stickerId}:`, {
       chatJid: params.chatJid,
       chatTitle: params.chatTitle,
@@ -561,24 +584,46 @@ export class WhatsAppService {
       throw new Error("Destination chat JID could not be resolved. Please click in the chat conversation.");
     }
 
-    const stickerBuffer = await fs.promises.readFile(stickerPath);
-
-    let sendOptions: any = undefined;
-    if (params.quotedStanzaId && this.recentMessagesMap.has(params.quotedStanzaId)) {
-      const quotedMsg = this.recentMessagesMap.get(params.quotedStanzaId);
-      sendOptions = { quoted: quotedMsg };
+    const { quoted, level } = this.buildQuote(targetJid, params, getSelfJid());
+    if (params.quotedStanzaId && level === "none" && !params.allowUnquoted) {
+      console.warn(`[WA DIRECT SEND] Reply to ${params.quotedStanzaId} can't be attached, asking the user`);
+      throw new QuoteUnavailableError("Can't attach the reply to this message");
     }
 
-    await this.sock.sendMessage(targetJid, { sticker: stickerBuffer }, sendOptions);
-    console.log(
-      `[WA DIRECT SEND SUCCESS] Sent "${sticker.tag}" directly to ${targetJid}${
-        sendOptions ? " with quoted reply" : ""
-      }`
-    );
-    return true;
+    const stickerBuffer = await fs.promises.readFile(stickerPath);
+    await this.sock.sendMessage(targetJid, { sticker: stickerBuffer }, quoted ? { quoted } : undefined);
+    console.log(`[WA DIRECT SEND SUCCESS] Sent "${sticker.tag}" directly to ${targetJid} (quote: ${level})`);
+    return level;
   }
 
-  public async sendDirectSticker(chatJid: string, stickerId: string): Promise<boolean> {
+  // Stored message gives an exact quote. Otherwise rebuild it from what the page shows,
+  // except for someone else's group message where we don't know the sender
+  private buildQuote(
+    chatJid: string,
+    params: { quotedStanzaId?: string; quotedFromMe?: boolean; quotedText?: string },
+    selfJid: string | null
+  ): { quoted?: WAMessage; level: QuoteLevel } {
+    if (!params.quotedStanzaId) return { level: "none" };
+
+    const stored = this.loadMessage(params.quotedStanzaId);
+    if (stored) return { quoted: stored, level: "full" };
+
+    const isGroup = chatJid.endsWith("@g.us");
+    if (params.quotedText == null || (isGroup && !params.quotedFromMe)) return { level: "none" };
+
+    const quoted = {
+      key: {
+        remoteJid: chatJid,
+        id: params.quotedStanzaId,
+        fromMe: Boolean(params.quotedFromMe),
+        participant: isGroup ? selfJid ?? undefined : undefined,
+      },
+      message: { conversation: params.quotedText },
+    } as WAMessage;
+    return { quoted, level: "text" };
+  }
+
+  public async sendDirectSticker(chatJid: string, stickerId: string): Promise<QuoteLevel> {
     return this.sendStickerDirect({ stickerId, chatJid });
   }
 

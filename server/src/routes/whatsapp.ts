@@ -1,5 +1,5 @@
 import { Router, Request, Response } from "express";
-import { whatsAppService } from "../services/WhatsAppService.js";
+import { whatsAppService, QuoteUnavailableError } from "../services/WhatsAppService.js";
 import { wsService } from "../ws/WebSocketService.js";
 
 const router = Router();
@@ -17,14 +17,25 @@ router.post("/connect", async (_req: Request, res: Response) => {
 
 // POST /api/whatsapp/send-direct
 router.post("/send-direct", async (req: Request, res: Response) => {
-  const { stickerId, chatJid, chatTitle, isSelfChat, recentStanzaIds, quotedStanzaId, quotedParticipant, quotedFromMe } = req.body;
+  const {
+    stickerId,
+    chatJid,
+    chatTitle,
+    isSelfChat,
+    recentStanzaIds,
+    quotedStanzaId,
+    quotedParticipant,
+    quotedFromMe,
+    quotedText,
+    allowUnquoted,
+  } = req.body;
   if (!stickerId) {
     res.status(400).json({ error: "Missing stickerId" });
     return;
   }
 
   try {
-    await whatsAppService.sendStickerDirect({
+    const quote = await whatsAppService.sendStickerDirect({
       stickerId,
       chatJid,
       chatTitle,
@@ -33,9 +44,15 @@ router.post("/send-direct", async (req: Request, res: Response) => {
       quotedStanzaId,
       quotedParticipant,
       quotedFromMe,
+      quotedText,
+      allowUnquoted,
     });
-    res.json({ success: true });
+    res.json({ success: true, quote });
   } catch (err: any) {
+    if (err instanceof QuoteUnavailableError) {
+      res.status(409).json({ needsConfirm: true, error: err.message });
+      return;
+    }
     res.status(500).json({ error: err.message || "Failed to send sticker directly" });
   }
 });

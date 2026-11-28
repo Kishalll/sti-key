@@ -7,6 +7,11 @@
   let debounceTimer = null;
   let isPickerOpen = false;
   let lastInteractedDataId = null;
+  let pendingConfirm = null;
+  let statusTimer = null;
+
+  const REPLY_PREVIEW_SELECTOR =
+    "#main footer [data-testid='quoted-message'], #main footer div[role='region'], #main footer [data-testid='reply-preview'], footer [data-testid='quoted-message']";
 
   function cleanInputText(str) {
     if (!str) return "";
@@ -146,23 +151,30 @@
     }
 
     // Quoted reply context
-    const replyPreview = document.querySelector(
-      "#main footer [data-testid='quoted-message'], #main footer div[role='region'], #main footer [data-testid='reply-preview'], footer [data-testid='quoted-message']"
-    );
+    const replyPreview = document.querySelector(REPLY_PREVIEW_SELECTOR);
 
     let quotedStanzaId = undefined;
     let quotedParticipant = undefined;
     let quotedFromMe = undefined;
+    let quotedText = undefined;
 
     if (replyPreview && lastInteractedDataId) {
       const parts = lastInteractedDataId.split("_");
       if (parts.length >= 3) {
+        // Older WhatsApp Web format: fromMe_chatJid_msgId[_participant]
         quotedFromMe = parts[0] === "true";
         quotedStanzaId = parts[2];
         if (parts.length > 3) {
           quotedParticipant = parts[3];
         }
+      } else {
+        quotedStanzaId = lastInteractedDataId;
+        const msgEl = document.querySelector(`#main [data-id="${CSS.escape(lastInteractedDataId)}"]`);
+        quotedFromMe = Boolean(msgEl?.closest(".message-out") || msgEl?.querySelector(".message-out"));
       }
+      // shortcut: preview's first line is the sender name, the rest is the quoted text
+      const lines = (replyPreview.innerText || "").split("\n").map((l) => l.trim()).filter(Boolean);
+      quotedText = (lines.length > 1 ? lines.slice(1) : lines).join(" ");
     }
 
     return {
@@ -173,6 +185,7 @@
       quotedStanzaId,
       quotedParticipant,
       quotedFromMe,
+      quotedText,
       hasReplyPreview: Boolean(replyPreview),
     };
   }
@@ -190,6 +203,78 @@
     }
   }
 
+  function positionAboveChatBar() {
+    const footer = document.querySelector("#main footer") || document.querySelector("footer");
+    if (!footer) return;
+    const rect = footer.getBoundingClientRect();
+    pickerElem.style.bottom = `${window.innerHeight - rect.top + 6}px`;
+    pickerElem.style.left = `${rect.left + 12}px`;
+    pickerElem.style.maxWidth = `${rect.width - 24}px`;
+    applyWhatsAppTheme(footer);
+  }
+
+  const CHECK_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const CLOSE_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+
+  // The reply can't be attached: ask before sending it as a plain sticker
+  function showConfirm(payload) {
+    if (!pickerElem) createPickerElement();
+    pendingConfirm = payload;
+    positionAboveChatBar();
+    pickerElem.innerHTML = `
+      <div class="stikey-confirm" role="alertdialog" aria-label="Reply can't be attached">
+        <span class="stikey-confirm-text">Can't attach the reply. Send without it?</span>
+        <button type="button" class="stikey-confirm-btn stikey-yes" aria-label="Send without reply" title="Send (Enter)">${CHECK_ICON}</button>
+        <button type="button" class="stikey-confirm-btn stikey-no" aria-label="Don't send" title="Cancel (Esc)">${CLOSE_ICON}</button>
+      </div>
+    `;
+    pickerElem.style.display = "block";
+    pickerElem.querySelector(".stikey-yes").addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      resolveConfirm(true);
+    });
+    pickerElem.querySelector(".stikey-no").addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      resolveConfirm(false);
+    });
+  }
+
+  function resolveConfirm(send) {
+    const payload = pendingConfirm;
+    pendingConfirm = null;
+    hidePicker();
+    if (send && payload) dispatchSticker({ ...payload, allowUnquoted: true });
+  }
+
+  // WhatsApp Web shows our sticker a few seconds after the server sends it, so say what's going on
+  function showStatus(text, { error = false, hideAfter = 0 } = {}) {
+    if (!pickerElem) createPickerElement();
+    clearTimeout(statusTimer);
+    positionAboveChatBar();
+    pickerElem.innerHTML = `<div class="stikey-status${error ? " stikey-error" : ""}" role="status"></div>`;
+    pickerElem.firstElementChild.textContent = text;
+    pickerElem.style.display = "block";
+    if (hideAfter) statusTimer = setTimeout(hidePicker, hideAfter);
+  }
+
+  function dispatchSticker(payload) {
+    showStatus("Sending...");
+    extensionApi.runtime.sendMessage({ type: "SEND_STICKER_DIRECT", ...payload }, (response) => {
+      console.log("[Sti-Key] Direct dispatch response:", response);
+      if (response?.data?.needsConfirm) {
+        clearTimeout(statusTimer);
+        showConfirm(payload);
+      } else if (response?.success) {
+        showStatus("Sent", { hideAfter: 1200 });
+        // Close WhatsApp's reply bar only once the sticker went out, so a cancel keeps it
+        if (payload.quotedStanzaId) closeReplyPreviewIfOpen();
+      } else {
+        const reason = response?.data?.error || response?.error || "server not reachable";
+        showStatus(`Couldn't send: ${reason}`, { error: true, hideAfter: 4000 });
+      }
+    });
+  }
+
   function createPickerElement() {
     if (pickerElem) return pickerElem;
 
@@ -202,19 +287,13 @@
 
   function renderPicker() {
     if (!pickerElem) createPickerElement();
+    clearTimeout(statusTimer);
     if (activeCandidates.length === 0) {
       hidePicker();
       return;
     }
 
-    const footer = document.querySelector("#main footer") || document.querySelector("footer");
-    if (footer) {
-      const rect = footer.getBoundingClientRect();
-      pickerElem.style.bottom = `${window.innerHeight - rect.top + 6}px`;
-      pickerElem.style.left = `${rect.left + 12}px`;
-      pickerElem.style.maxWidth = `${rect.width - 24}px`;
-      applyWhatsAppTheme(footer);
-    }
+    positionAboveChatBar();
 
     const chosen = activeCandidates[selectedIndex];
     const count = activeCandidates.length;
@@ -292,14 +371,32 @@
   }
 
   function closeReplyPreviewIfOpen() {
-    const closeBtn = document.querySelector(
-      "#main footer [data-testid='cancel-reply'], #main footer button span[data-icon='x'], #main footer span[data-icon='x'], footer [data-testid='cancel-reply']"
-    );
-    if (closeBtn) {
-      const clickable = closeBtn.closest("button") || closeBtn;
-      clickable.click();
+    const preview = document.querySelector(REPLY_PREVIEW_SELECTOR);
+    if (!preview) return;
+
+    // The X sits next to the quoted text, so search a few levels up from it, but never the whole footer
+    const footer = preview.closest("footer");
+    const xSelector =
+      "[data-icon*='x'], [data-icon*='close'], [data-icon*='cancel'], [aria-label*='ancel'], [aria-label*='lose'], [data-testid='cancel-reply']";
+    let scope = preview;
+    for (let i = 0; i < 4 && scope && scope !== footer; i++, scope = scope.parentElement) {
+      const x = scope.querySelector(xSelector);
+      if (x) {
+        (x.closest("button, [role='button']") || x).click();
+        return;
+      }
+    }
+
+    // Fallback: Escape in the message box is WhatsApp's own "cancel reply" shortcut
+    const input = getChatInput();
+    if (input) {
+      input.focus();
+      for (const type of ["keydown", "keyup"]) {
+        input.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+      }
     }
   }
+
 
   function searchStickers(query) {
     return new Promise((resolve) => {
@@ -351,26 +448,17 @@
     clearWhatsAppInput(inputEl);
     hidePicker();
 
-    if (ctx.hasReplyPreview) {
-      setTimeout(() => closeReplyPreviewIfOpen(), 60);
-    }
-
-    extensionApi.runtime.sendMessage(
-      {
-        type: "SEND_STICKER_DIRECT",
-        stickerId: chosen.id,
-        chatJid: ctx.chatJid,
-        chatTitle: ctx.chatTitle,
-        isSelfChat: ctx.isSelfChat,
-        recentStanzaIds: ctx.recentStanzaIds,
-        quotedStanzaId: ctx.quotedStanzaId,
-        quotedParticipant: ctx.quotedParticipant,
-        quotedFromMe: ctx.quotedFromMe,
-      },
-      (response) => {
-        console.log("[Sti-Key] Direct dispatch response:", response);
-      }
-    );
+    dispatchSticker({
+      stickerId: chosen.id,
+      chatJid: ctx.chatJid,
+      chatTitle: ctx.chatTitle,
+      isSelfChat: ctx.isSelfChat,
+      recentStanzaIds: ctx.recentStanzaIds,
+      quotedStanzaId: ctx.quotedStanzaId,
+      quotedParticipant: ctx.quotedParticipant,
+      quotedFromMe: ctx.quotedFromMe,
+      quotedText: ctx.quotedText,
+    });
   }
 
   // Track user clicks on message elements to capture quoted reply and chat context
@@ -394,6 +482,11 @@
       const target = e.target;
       if (!target || !(target.isContentEditable || target.getAttribute("contenteditable") === "true")) {
         return;
+      }
+
+      if (pendingConfirm) {
+        pendingConfirm = null;
+        hidePicker();
       }
 
       const text = cleanInputText(target.innerText || target.textContent || "");
@@ -424,6 +517,14 @@
   window.addEventListener(
     "keydown",
     (e) => {
+      if (pendingConfirm && (e.key === "Enter" || e.key === "Escape")) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        resolveConfirm(e.key === "Enter");
+        return;
+      }
+
       if (!isPickerOpen || activeCandidates.length === 0) return;
 
       if (e.key === "ArrowRight" || e.key === "ArrowDown") {

@@ -51,7 +51,7 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "SEND_STICKER_DIRECT") {
     (async () => {
       try {
-        const { stickerId, chatJid, chatTitle, isSelfChat, recentStanzaIds, quotedStanzaId, quotedParticipant, quotedFromMe } = message;
+        const { stickerId, chatJid, chatTitle, isSelfChat, recentStanzaIds, quotedStanzaId, quotedParticipant, quotedFromMe, quotedText, allowUnquoted } = message;
 
         console.log("[Sti-Key Background] Attempting direct sticker dispatch:", {
           stickerId,
@@ -75,6 +75,8 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             quotedStanzaId,
             quotedParticipant,
             quotedFromMe,
+            quotedText,
+            allowUnquoted,
           }),
         });
 
