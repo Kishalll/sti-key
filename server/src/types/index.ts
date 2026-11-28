@@ -32,4 +32,7 @@ export interface CommitStagedOptions {
   cropHeight?: number;
   startTime?: number;
   duration?: number;
+  shape?: "whole" | "square" | "circle" | "rect" | "free";
+  points?: [number, number][];
+  outline?: boolean;
 }

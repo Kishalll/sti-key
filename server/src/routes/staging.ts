@@ -5,6 +5,8 @@ import path from "node:path";
 import { stagingService, FilterMode } from "../services/StagingService.js";
 
 const upload = multer({ dest: path.resolve(process.cwd(), "../storage/staging") });
+import { parseShapeParams } from "./shapeParams.js";
+
 const router = Router();
 
 // POST /api/staging/upload-zip
@@ -66,6 +68,7 @@ router.post("/commit", async (req: Request, res: Response) => {
       cropHeight: cropHeight ? parseFloat(cropHeight) : undefined,
       startTime: startTime ? parseFloat(startTime) : undefined,
       duration: duration ? parseFloat(duration) : undefined,
+      ...parseShapeParams(req.body),
     });
     res.status(201).json(record);
   } catch (err: any) {

@@ -3,6 +3,7 @@ import multer from "multer";
 import fs from "node:fs";
 import path from "node:path";
 import { v4 as uuidv4 } from "uuid";
+import { parseShapeParams } from "./shapeParams.js";
 import { tagIndex } from "../services/TagIndexService.js";
 import { mediaConverter } from "../services/MediaConverterService.js";
 import { StickerRecord } from "../types/index.js";
@@ -44,6 +45,7 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
     const cropHeight = req.body.cropHeight ? parseFloat(req.body.cropHeight) : undefined;
     const startTime = req.body.startTime ? parseFloat(req.body.startTime) : undefined;
     const duration = req.body.duration ? parseFloat(req.body.duration) : undefined;
+    const shapeParams = parseShapeParams(req.body);
 
     const stickerId = uuidv4();
     const relativeFileName = `${stickerId}.webp`;
@@ -63,6 +65,7 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
         cropHeight,
         startTime,
         duration,
+        ...shapeParams,
       });
       finalSize = result.size;
     } else {
@@ -74,6 +77,7 @@ router.post("/upload", upload.single("file"), async (req: Request, res: Response
         cropY,
         cropWidth,
         cropHeight,
+        ...shapeParams,
       });
       finalSize = result.size;
     }

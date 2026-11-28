@@ -137,6 +137,9 @@ export class StagingService {
         cropHeight: options.cropHeight,
         startTime: options.startTime,
         duration: options.duration,
+        shape: options.shape,
+        points: options.points,
+        outline: options.outline,
       });
       finalSize = res.size;
     } else {
@@ -148,6 +151,9 @@ export class StagingService {
         cropY: options.cropY,
         cropWidth: options.cropWidth,
         cropHeight: options.cropHeight,
+        shape: options.shape,
+        points: options.points,
+        outline: options.outline,
       });
       finalSize = res.size;
     }

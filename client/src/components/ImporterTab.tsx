@@ -1,9 +1,25 @@
 import React, { useState, useEffect, useRef } from "react";
-import { UploadCloud, X, AlertCircle } from "lucide-react";
+import { UploadCloud, X, AlertCircle, Image, Square, Circle, RectangleHorizontal, Lasso, ChevronRight } from "lucide-react";
+import { ShapeCropper, type Shape, type CropResult } from "./ShapeCropper";
 import { StagedItem, StickerRecord } from "../types";
 import { SERVER } from "../config";
 
 type FilterMode = "stickers_only" | "media_only" | "both";
+
+const shapeOptions: { value: Shape; label: string; Icon: typeof Image }[] = [
+  { value: "whole", label: "Whole", Icon: Image },
+  { value: "free", label: "Freehand", Icon: Lasso },
+  { value: "square", label: "Square", Icon: Square },
+  { value: "circle", label: "Circle", Icon: Circle },
+  { value: "rect", label: "Rectangle", Icon: RectangleHorizontal },
+];
+
+const rectPresets = [
+  { label: "4:3", value: 4 / 3 },
+  { label: "3:4", value: 3 / 4 },
+  { label: "16:9", value: 16 / 9 },
+  { label: "9:16", value: 9 / 16 },
+];
 
 const filterOptions: { value: FilterMode; label: string }[] = [
   { value: "stickers_only", label: "Stickers" },
@@ -21,7 +37,10 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const [stagedQueue, setStagedQueue] = useState<StagedItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentTag, setCurrentTag] = useState("");
-  const [fitMode, setFitMode] = useState<"fit" | "crop">("fit");
+  const [shape, setShape] = useState<Shape>("whole");
+  const [rectAspect, setRectAspect] = useState(4 / 3);
+  const [outline, setOutline] = useState(false);
+  const [cropResult, setCropResult] = useState<CropResult>({});
   const [isUploading, setIsUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [similarStickers, setSimilarStickers] = useState<StickerRecord[]>([]);
@@ -31,6 +50,19 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
+  const shapesRef = useRef<HTMLDivElement>(null);
+  const [moreShapes, setMoreShapes] = useState(false);
+
+  // Arrow on the shape row while some chips are still off to the right
+  const checkShapes = () => {
+    const el = shapesRef.current;
+    setMoreShapes(Boolean(el && el.scrollLeft + el.clientWidth < el.scrollWidth - 4));
+  };
+  useEffect(() => {
+    checkShapes();
+    addEventListener("resize", checkShapes);
+    return () => removeEventListener("resize", checkShapes);
+  });
 
   const currentItem = stagedQueue[currentIndex];
 
@@ -84,7 +116,6 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           setErrorMsg("Nothing in that archive matches the selected type. Try another filter.");
         }
       } else {
-        setFitMode("fit");
         setSingle({ file, url: URL.createObjectURL(file), isVideo: file.type.startsWith("video/") });
       }
     } catch (err: any) {
@@ -102,6 +133,21 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     if (currentIndex >= stagedQueue.length - 1) setCurrentIndex(0);
   };
 
+  const shapeFields = (): Record<string, string> => {
+    const fields: Record<string, string> = { shape, outline: String(outline) };
+    const a = cropResult.area;
+    if (shape !== "whole" && a) {
+      Object.assign(fields, {
+        cropX: String(Math.round(a.x)),
+        cropY: String(Math.round(a.y)),
+        cropWidth: String(Math.round(a.width)),
+        cropHeight: String(Math.round(a.height)),
+      });
+    }
+    if (shape === "free" && cropResult.points) fields.points = JSON.stringify(cropResult.points);
+    return fields;
+  };
+
   const handleCommit = async () => {
     if (!currentTag.trim()) return;
     if (single) {
@@ -110,7 +156,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
       const formData = new FormData();
       formData.append("file", single.file);
       formData.append("tag", currentTag.trim());
-      formData.append("mode", fitMode);
+      for (const [k, v] of Object.entries(shapeFields())) formData.append(k, v);
       try {
         const res = await fetch(`${SERVER}/api/stickers/upload`, { method: "POST", body: formData });
         if (!res.ok) throw new Error("Couldn't convert that file into a sticker.");
@@ -129,7 +175,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
       const res = await fetch(`${SERVER}/api/staging/commit`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stagedId: currentItem.id, tag: currentTag.trim(), mode: fitMode }),
+        body: JSON.stringify({ stagedId: currentItem.id, tag: currentTag.trim(), ...shapeFields() }),
       });
       if (res.ok) {
         onStickerAdded();
@@ -227,10 +273,14 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const previewSrc = single ? single.url : `${SERVER}/staging/${currentItem.filePath.split("/storage/staging/")[1]}`;
   const isVideo = single ? single.isVideo : Boolean(currentItem.isAnimated);
   const fileName = single ? single.file.name : currentItem.fileName;
-  const canSave = Boolean(currentTag.trim()) && !isUploading;
+  const shapeReady = shape === "whole" || Boolean(cropResult.area && (shape !== "free" || cropResult.points));
+  const canSave = Boolean(currentTag.trim()) && !isUploading && shapeReady;
 
   return (
-    <div className="p-3 rise" key={single ? single.url : currentItem.id}>
+    <div
+      className="p-3 rise flex flex-col h-[calc(100dvh-4rem)]"
+      key={single ? single.url : currentItem.id}
+    >
       <div className="flex items-center justify-between px-1 h-7">
         {single ? (
           <p className="text-[13px] text-muted">Give your new sticker a tag</p>
@@ -251,27 +301,99 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         )}
       </div>
 
-      <div className="mt-2 relative aspect-square rounded-xl bg-panel flex items-center justify-center p-6">
-        {isVideo ? (
-          <video src={previewSrc} autoPlay loop muted playsInline className="max-w-full max-h-full object-contain" />
-        ) : (
-          <img src={previewSrc} alt="Staged sticker" className="max-w-full max-h-full object-contain" />
-        )}
-        <div className="absolute bottom-2 right-2 flex rounded-full bg-bg p-0.5 text-[13px]">
-          {(["fit", "crop"] as const).map((m) => (
+      <div className="mt-2 flex-1 min-h-40">
+        <ShapeCropper
+          key={`${previewSrc}-${shape}-${rectAspect}`}
+          src={previewSrc}
+          isVideo={isVideo}
+          shape={shape}
+          rectAspect={rectAspect}
+          onChange={setCropResult}
+        />
+      </div>
+
+      <div className="relative mt-3">
+        <div
+          ref={shapesRef}
+          onScroll={checkShapes}
+          className="flex gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="radiogroup"
+          aria-label="Sticker shape"
+        >
+          {shapeOptions.map(({ value, label, Icon }) => (
             <button
-              key={m}
+              key={value}
               type="button"
-              onClick={() => setFitMode(m)}
-              aria-pressed={fitMode === m}
-              className={`h-6 px-2.5 rounded-full capitalize ${
-                fitMode === m ? "bg-accent text-accent-fg font-medium" : "text-muted"
+              role="radio"
+              aria-checked={shape === value}
+              onClick={() => {
+                setShape(value);
+                setCropResult({});
+              }}
+              className={`flex-shrink-0 flex items-center gap-1.5 h-8 px-3 rounded-full text-[13px] transition-colors ${
+                shape === value ? "bg-accent-soft text-accent-soft-fg font-medium" : "bg-panel text-muted hover:text-fg"
               }`}
             >
-              {m}
+              <Icon className="w-4 h-4" />
+              {label}
             </button>
           ))}
         </div>
+        {moreShapes && (
+          <button
+            type="button"
+            onClick={() => shapesRef.current?.scrollBy({ left: 140, behavior: "smooth" })}
+            aria-label="More shapes"
+            className="absolute right-0 inset-y-0 w-12 flex items-center justify-end bg-gradient-to-l from-bg from-40% to-transparent text-muted hover:text-fg"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-2 flex items-center justify-between gap-2 min-h-8">
+        {shape === "rect" ? (
+          <div className="flex gap-1" role="radiogroup" aria-label="Rectangle proportions">
+            {rectPresets.map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                role="radio"
+                aria-checked={rectAspect === p.value}
+                onClick={() => setRectAspect(p.value)}
+                className={`h-7 px-2.5 rounded-full text-[13px] tabular-nums ${
+                  rectAspect === p.value ? "bg-hover text-fg font-medium" : "text-muted hover:text-fg"
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="px-1 text-[13px] text-muted">
+            {shape === "whole"
+              ? "Whole picture, clear space around it"
+              : shape === "free"
+                ? "Outside your line turns clear"
+                : "Drag to move, scroll to zoom"}
+          </p>
+        )}
+        <label className="flex items-center gap-2 text-[13px] text-muted cursor-pointer select-none flex-shrink-0">
+          White outline
+          <button
+            type="button"
+            role="switch"
+            aria-checked={outline}
+            onClick={() => setOutline(!outline)}
+            className={`relative w-9 h-5 rounded-full transition-colors ${outline ? "bg-accent" : "bg-hover"}`}
+          >
+            <span
+              className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-[0_1px_2px_rgba(var(--shadow),0.3)] transition-transform ${
+                outline ? "translate-x-4" : ""
+              }`}
+            />
+          </button>
+        </label>
       </div>
       <p className="mt-1.5 px-1 text-[13px] text-muted truncate">{fileName}</p>
 
@@ -344,7 +466,12 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         </button>
       </div>
       <p className="mt-2 text-center text-[13px] text-muted">
-        {currentTag.trim() ? "Enter saves" : "Type a tag to save"}, Esc {single ? "cancels" : "skips"}
+        {!shapeReady
+          ? "Draw the shape first"
+          : currentTag.trim()
+            ? "Enter saves"
+            : "Type a tag to save"}
+        , Esc {single ? "cancels" : "skips"}
       </p>
     </div>
   );
