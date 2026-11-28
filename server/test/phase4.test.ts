@@ -17,7 +17,7 @@ async function runTests(): Promise<void> {
   // 1. Test message parser: trigger rules
   const notFromMeMsg: WAMessage = {
     key: { remoteJid: "12345@s.whatsapp.net", fromMe: false, id: "msg1" },
-    message: { conversation: ".cat" },
+    message: { conversation: "\\cat" },
   };
   assert.strictEqual(whatsAppService.parseMessage(notFromMeMsg).type, "ignore", "Must ignore messages not sent by me");
 
@@ -41,16 +41,16 @@ async function runTests(): Promise<void> {
 
   const validTagMsg: WAMessage = {
     key: { remoteJid: "12345@s.whatsapp.net", fromMe: true, id: "msg5" },
-    message: { conversation: ".cat_laugh" },
+    message: { conversation: "\\cat_laugh" },
   };
   const validParsed = whatsAppService.parseMessage(validTagMsg);
   assert.strictEqual(validParsed.type, "tag");
   assert.strictEqual(validParsed.tag, "cat_laugh");
 
-  // 2. Test .save command parser
+  // 2. Test \save command parser
   const saveWithoutQuote: WAMessage = {
     key: { remoteJid: "12345@s.whatsapp.net", fromMe: true, id: "msg6" },
-    message: { conversation: ".save" },
+    message: { conversation: "\\save" },
   };
   const saveNoQuoteParsed = whatsAppService.parseMessage(saveWithoutQuote);
   assert.strictEqual(saveNoQuoteParsed.type, "save");
@@ -60,7 +60,7 @@ async function runTests(): Promise<void> {
     key: { remoteJid: "12345@s.whatsapp.net", fromMe: true, id: "msg7" },
     message: {
       extendedTextMessage: {
-        text: ".save funny_meme",
+        text: "\\save funny_meme",
         contextInfo: {
           stanzaId: "quote123",
           participant: "friend@s.whatsapp.net",
@@ -79,12 +79,12 @@ async function runTests(): Promise<void> {
   assert.strictEqual(saveQuotedParsed.tag, "funny_meme");
   assert.strictEqual(saveQuotedParsed.quotedSticker, true);
 
-  // Test bare .save defaults to untitled1
+  // Test bare \save defaults to untitled1
   const bareSaveWithStickerQuote: WAMessage = {
     key: { remoteJid: "12345@s.whatsapp.net", fromMe: true, id: "msg8" },
     message: {
       extendedTextMessage: {
-        text: ".save",
+        text: "\\save",
         contextInfo: {
           stanzaId: "quote456",
           participant: "friend@s.whatsapp.net",
@@ -99,7 +99,7 @@ async function runTests(): Promise<void> {
   };
   const bareSaveParsed = whatsAppService.parseMessage(bareSaveWithStickerQuote);
   assert.strictEqual(bareSaveParsed.type, "save");
-  assert.strictEqual(bareSaveParsed.tag, "untitled1", "Bare .save must auto-name with untitled1");
+  assert.strictEqual(bareSaveParsed.tag, "untitled1", "Bare \save must auto-name with untitled1");
   assert.strictEqual(bareSaveParsed.quotedSticker, true);
 
   // 3. Test quoted message context preservation builder

@@ -47,12 +47,12 @@ export const PickerOverlay: React.FC<PickerOverlayProps> = ({ picker, onSelect, 
   return (
     <div
       role="dialog"
-      aria-label={`Pick a sticker for .${picker.query}`}
-      className="fixed inset-x-0 bottom-0 z-40 rounded-t-2xl bg-panel px-2 pt-2 pb-3 shadow-[0_-4px_16px_rgba(11,20,26,0.18)] rise"
+      aria-label={`Pick a sticker for \\${picker.query}`}
+      className="fixed inset-x-0 bottom-0 z-40 rounded-t-2xl bg-panel px-2 pt-2 pb-3 shadow-[0_-4px_16px_rgba(var(--shadow),0.18)] rise"
     >
       <div className="flex items-center justify-between px-2">
         <p className="text-[13px] text-muted">
-          Pick for <span className="text-fg font-medium">.{picker.query}</span>
+          Pick for <span className="text-fg font-medium">\{picker.query}</span>
         </p>
         <button
           type="button"
@@ -71,7 +71,7 @@ export const PickerOverlay: React.FC<PickerOverlayProps> = ({ picker, onSelect, 
             type="button"
             onClick={() => onSelect(picker.triggerId, stk.id)}
             onMouseEnter={() => setSelectedIndex(idx)}
-            aria-label={`.${stk.tag}`}
+            aria-label={`\\${stk.tag}`}
             aria-current={idx === selectedIndex}
             className={`flex-shrink-0 w-[72px] h-[72px] rounded-xl p-1.5 transition-colors ${
               idx === selectedIndex ? "bg-hover" : ""
@@ -86,8 +86,8 @@ export const PickerOverlay: React.FC<PickerOverlayProps> = ({ picker, onSelect, 
         ))}
       </div>
 
-      <p className="mt-1 px-2 flex justify-between text-[12px] text-muted">
-        <span className="text-fg truncate">.{selected?.tag}</span>
+      <p className="mt-1 px-2 flex justify-between text-[13px] text-muted">
+        <span className="text-fg truncate">\{selected?.tag}</span>
         <span>Enter sends, Esc closes</span>
       </p>
     </div>

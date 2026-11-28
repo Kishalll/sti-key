@@ -175,7 +175,7 @@
     pickerElem.innerHTML = `
       <div class="stikey-header">
         <div class="stikey-title">
-          <span class="stikey-badge">.${activeQuery}</span>
+          <span class="stikey-badge">\\${activeQuery}</span>
           <span>Select Sticker</span>
         </div>
         <div class="stikey-hint">Enter or click to send · Tab / Arrows to navigate · Esc to close</div>
@@ -186,7 +186,7 @@
             (stk, idx) => `
           <div class="stikey-card ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}">
             <img src="${SERVER_URL}/stickers/${stk.file_path}" alt="${stk.tag}" class="stikey-img" />
-            <span class="stikey-tag-label">.${stk.tag}</span>
+            <span class="stikey-tag-label">\\${stk.tag}</span>
           </div>
         `
           )
@@ -281,7 +281,7 @@
       if (!target || !(target.isContentEditable || target.getAttribute("contenteditable") === "true")) return;
 
       const clean = cleanInputText(target.textContent);
-      const match = clean.match(/^\.([a-zA-Z0-9_-]+)$/);
+      const match = clean.match(/^\\([a-zA-Z0-9_-]+)$/);
 
       if (match) {
         const query = match[1];
@@ -346,7 +346,7 @@
       // 2. Direct Enter on .tag trigger
       if (e.key === "Enter") {
         const clean = cleanInputText(target.textContent);
-        const match = clean.match(/^\.([a-zA-Z0-9_-]+)$/);
+        const match = clean.match(/^\\([a-zA-Z0-9_-]+)$/);
 
         if (match) {
           const query = match[1];

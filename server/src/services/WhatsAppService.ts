@@ -164,12 +164,12 @@ export class WhatsAppService {
       ""
     ).trim();
 
-    if (!text.startsWith(".")) {
+    if (!text.startsWith("\\")) {
       return { type: "ignore" };
     }
 
-    // 1. Check for .save command
-    const saveMatch = text.match(/^\.save(?:\s+([a-zA-Z0-9_-]+))?$/i);
+    // 1. Check for \save command
+    const saveMatch = text.match(/^\\save(?:\s+([a-zA-Z0-9_-]+))?$/i);
     if (saveMatch) {
       const quotedMsg = msg.message.extendedTextMessage?.contextInfo?.quotedMessage;
       const hasSticker = Boolean(quotedMsg?.stickerMessage);
@@ -182,7 +182,7 @@ export class WhatsAppService {
     }
 
     // 2. Check for .tag trigger
-    const tagMatch = text.match(/^\.([a-zA-Z0-9_-]+)$/);
+    const tagMatch = text.match(/^\\([a-zA-Z0-9_-]+)$/);
     if (tagMatch) {
       return {
         type: "tag",
@@ -340,21 +340,21 @@ export class WhatsAppService {
     if (parsed.type === "ignore") return;
     if (!chatJid) return;
 
-    // Handle .save command
+    // Handle \save command
     if (parsed.type === "save") {
       if (!parsed.quotedSticker) {
-        console.log(`[WA SAVE IGNORED] .save was sent but does not quote a sticker message`);
+        console.log(`[WA SAVE IGNORED] \save was sent but does not quote a sticker message`);
         return;
       }
 
       console.log(`[WA SAVE EXECUTING] Saving sticker with tag "${parsed.tag}" in chat ${chatJid}`);
       const quotedMsg = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
 
-      // Delete .save trigger message immediately from chat
+      // Delete \save trigger message immediately from chat
       if (this.sock) {
         try {
           await this.sock.sendMessage(chatJid, { delete: msg.key });
-          console.log(`[WA SAVE CLEANUP] Deleted .save trigger message from ${chatJid}`);
+          console.log(`[WA SAVE CLEANUP] Deleted \save trigger message from ${chatJid}`);
         } catch {
           // Ignored
         }

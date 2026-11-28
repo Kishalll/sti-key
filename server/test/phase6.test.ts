@@ -75,23 +75,23 @@ async function runTests(): Promise<void> {
     // 4. Test Single-Match Fast Path Trigger
     const dogMsg: WAMessage = {
       key: { remoteJid: "chat@s.whatsapp.net", fromMe: true, id: "msg_dog" },
-      message: { conversation: ".dog" },
+      message: { conversation: "\\dog" },
     };
     const dogParsed = whatsAppService.parseMessage(dogMsg);
     assert.strictEqual(dogParsed.type, "tag");
     const dogCandidates = tagIndex.searchSimilar(dogParsed.tag!);
-    assert.strictEqual(dogCandidates.length, 1, "Single match fast path detected for .dog");
+    assert.strictEqual(dogCandidates.length, 1, "Single match fast path detected for \dog");
     assert.strictEqual(dogCandidates[0].tag, "dog");
 
     // 5. Test Multi-Match Interactive Picker Path
     const catMsg: WAMessage = {
       key: { remoteJid: "chat@s.whatsapp.net", fromMe: true, id: "msg_cat" },
-      message: { conversation: ".cat" },
+      message: { conversation: "\\cat" },
     };
     const catParsed = whatsAppService.parseMessage(catMsg);
     assert.strictEqual(catParsed.type, "tag");
     const catCandidates = tagIndex.searchSimilar(catParsed.tag!);
-    assert.strictEqual(catCandidates.length, 2, "Multiple matches detected for .cat (cat and cat_dance)");
+    assert.strictEqual(catCandidates.length, 2, "Multiple matches detected for \cat (cat and cat_dance)");
     assert.strictEqual(catCandidates[0].tag, "cat"); // Tier 1 exact
     assert.strictEqual(catCandidates[1].tag, "cat_dance"); // Tier 2 prefix
 
@@ -151,13 +151,13 @@ async function runTests(): Promise<void> {
     };
     assert.strictEqual(whatsAppService.parseMessage(tripleDotMsg).type, "ignore");
 
-    // 7. Test In-Chat Sticker Saver (.save)
-    // 7a. Test bare .save (auto-names with untitled1)
+    // 7. Test In-Chat Sticker Saver (\save)
+    // 7a. Test bare \save (auto-names with untitled1)
     const bareSaveMsg: WAMessage = {
       key: { remoteJid: "chat@s.whatsapp.net", fromMe: true, id: "msg_save_bare" },
       message: {
         extendedTextMessage: {
-          text: ".save",
+          text: "\\save",
           contextInfo: {
             stanzaId: "stk_quote_1",
             quotedMessage: {
@@ -169,14 +169,14 @@ async function runTests(): Promise<void> {
     };
     const parsedBareSave = whatsAppService.parseMessage(bareSaveMsg);
     assert.strictEqual(parsedBareSave.type, "save");
-    assert.strictEqual(parsedBareSave.tag, "untitled1", "Bare .save must auto-name with untitled1");
+    assert.strictEqual(parsedBareSave.tag, "untitled1", "Bare \save must auto-name with untitled1");
 
-    // 7b. Test .save with explicit tag
+    // 7b. Test \save with explicit tag
     const taggedSaveMsg: WAMessage = {
       key: { remoteJid: "chat@s.whatsapp.net", fromMe: true, id: "msg_save_tagged" },
       message: {
         extendedTextMessage: {
-          text: ".save cool_frog",
+          text: "\\save cool_frog",
           contextInfo: {
             stanzaId: "stk_quote_2",
             quotedMessage: {

@@ -155,8 +155,8 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             dragging ? "border-accent bg-accent-soft" : "border-line hover:bg-panel"
           }`}
         >
-          <UploadCloud className="w-7 h-7 mx-auto text-accent" />
-          <p className="mt-3 text-[15px] font-medium">
+          <UploadCloud className="w-7 h-7 mx-auto text-accent-text" />
+          <p className="mt-3 text-[16px] font-medium">
             {isUploading ? "Unpacking..." : "Drop a pack or image here"}
           </p>
           <p className="mt-1 text-[13px] text-muted">
@@ -175,7 +175,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
                 aria-pressed={filterMode === opt.value}
                 className={`h-8 px-3 rounded-full text-[13px] transition-colors ${
                   filterMode === opt.value
-                    ? "bg-accent-soft text-fg font-medium"
+                    ? "bg-accent-soft text-accent-soft-fg font-medium"
                     : "bg-panel text-muted hover:text-fg"
                 }`}
               >
@@ -219,7 +219,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         ) : (
           <img src={previewSrc} alt="Staged sticker" className="max-w-full max-h-full object-contain" />
         )}
-        <div className="absolute bottom-2 right-2 flex rounded-full bg-bg p-0.5 text-[12px]">
+        <div className="absolute bottom-2 right-2 flex rounded-full bg-bg p-0.5 text-[13px]">
           {(["fit", "crop"] as const).map((m) => (
             <button
               key={m}
@@ -235,13 +235,13 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           ))}
         </div>
       </div>
-      <p className="mt-1.5 px-1 text-[12px] text-muted truncate">{currentItem.fileName}</p>
+      <p className="mt-1.5 px-1 text-[13px] text-muted truncate">{currentItem.fileName}</p>
 
       <label className="block mt-4 px-1 text-[13px] text-muted" htmlFor="stage-tag">
         Tag
       </label>
       <div className="mt-1 flex items-center rounded-lg bg-panel px-3 focus-within:ring-2 focus-within:ring-accent">
-        <span className="text-accent font-semibold">.</span>
+        <span className="text-accent-text font-medium">\</span>
         <input
           id="stage-tag"
           ref={tagInputRef}
@@ -253,13 +253,13 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             if (e.key === "Escape") handleSkip();
           }}
           placeholder="cat_laugh"
-          className="flex-1 h-10 bg-transparent pl-0.5 text-[15px] text-fg placeholder:text-muted focus:outline-none"
+          className="flex-1 h-10 bg-transparent pl-0.5 text-[16px] text-fg placeholder:text-muted focus:outline-none"
         />
       </div>
 
       {similarStickers.length > 0 && (
         <div className="mt-3">
-          <p className="px-1 text-[12px] text-muted">Already in your library, tap to reuse the tag</p>
+          <p className="px-1 text-[13px] text-muted">Already in your library, tap to reuse the tag</p>
           <div className="mt-1.5 flex gap-1 overflow-x-auto pb-1">
             {similarStickers.slice(0, 8).map((sim) => (
               <button
@@ -267,14 +267,14 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
                 type="button"
                 onClick={() => setCurrentTag(sim.tag)}
                 className="flex-shrink-0 w-16 rounded-lg p-1 hover:bg-panel"
-                title={`.${sim.tag}`}
+                title={`\\${sim.tag}`}
               >
                 <img
                   src={`${SERVER}/stickers/${sim.file_path}`}
                   alt={sim.tag}
                   className="w-12 h-12 mx-auto object-contain"
                 />
-                <span className="block mt-0.5 text-[11px] text-muted truncate">.{sim.tag}</span>
+                <span className="block mt-0.5 text-[11px] text-muted truncate">\{sim.tag}</span>
               </button>
             ))}
           </div>
@@ -292,12 +292,12 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         <button
           type="button"
           onClick={handleSkip}
-          className="h-10 px-5 rounded-full text-[14px] text-accent font-medium hover:bg-panel"
+          className="h-10 px-5 rounded-full text-[14px] text-accent-text font-medium hover:bg-panel"
         >
           Skip
         </button>
       </div>
-      <p className="mt-2 text-center text-[12px] text-muted">Enter saves, Esc skips</p>
+      <p className="mt-2 text-center text-[13px] text-muted">Enter saves, Esc skips</p>
     </div>
   );
 };

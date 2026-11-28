@@ -16,7 +16,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
         <div
           key={toast.id}
           role={toast.status === "error" ? "alert" : "status"}
-          className="pointer-events-auto flex items-center gap-2 rounded-lg bg-fg text-bg pl-4 pr-1.5 py-1.5 text-[13px] shadow-[0_4px_12px_rgba(11,20,26,0.25)] rise"
+          className="pointer-events-auto flex items-center gap-2 rounded-lg bg-inverse text-inverse-fg pl-4 pr-1.5 py-1.5 text-[14px] shadow-[0_4px_12px_rgba(var(--shadow),0.25)] rise"
         >
           <span className="flex-1 py-1">{toast.message}</span>
           <button

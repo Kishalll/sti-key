@@ -1,10 +1,13 @@
-/* Strip picker above the WhatsApp chat bar. --sk-bg is sampled from WhatsApp's footer at render time */
+/* Strip picker above the WhatsApp chat bar. Colors are WhatsApp's own WDS variables, so it always
+   matches WhatsApp's current theme. Fallbacks are WhatsApp's dark values */
 #stikey-floating-picker {
-  --sk-bg: #ffffff;
-  --sk-fg: #111b21;
-  --sk-muted: #667781;
-  --sk-hover: rgba(11, 20, 26, 0.06);
-  --sk-accent: #008069;
+  --sk-bg: var(--WDS-surface-elevated-default, #1d1f1f);
+  --sk-fg: var(--WDS-content-default, #fafafa);
+  --sk-muted: var(--WDS-content-deemphasized, rgba(255, 255, 255, 0.6));
+  --sk-hover: var(--WDS-surface-highlight, rgba(255, 255, 255, 0.1));
+  --sk-accent: var(--WDS-accent, #21c063);
+  --sk-on-accent: var(--WDS-content-on-accent, #0a0a0a);
+  --sk-error: var(--WDS-secondary-negative, #fb5061);
 
   position: fixed;
   z-index: 999999;
@@ -14,17 +17,10 @@
   background: var(--sk-bg);
   color: var(--sk-fg);
   box-shadow: 0 2px 5px rgba(11, 20, 26, 0.26), 0 2px 10px rgba(11, 20, 26, 0.16);
-  font: inherit;
+  font-family: "Roboto Variable", Roboto, "Helvetica Neue", Helvetica, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
   animation: stikey-rise 0.16s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-#stikey-floating-picker[data-theme="dark"] {
-  --sk-bg: #233138;
-  --sk-fg: #e9edef;
-  --sk-muted: #8696a0;
-  --sk-hover: rgba(255, 255, 255, 0.08);
-  --sk-accent: #21c063;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.3);
 }
 
 @keyframes stikey-rise {
@@ -87,12 +83,13 @@
   justify-content: space-between;
   gap: 12px;
   padding: 6px 8px 0;
-  font-size: 12.5px;
-  line-height: 1.3;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .stikey-tag {
   color: var(--sk-fg);
+  font-size: 14px;
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
@@ -111,7 +108,7 @@
 }
 
 .stikey-hint.stikey-error {
-  color: #f15c6d;
+  color: var(--sk-error);
 }
 
 .stikey-confirm {
@@ -120,6 +117,7 @@
   gap: 4px;
   padding: 2px 2px 2px 10px;
   font-size: 14px;
+  line-height: 20px;
 }
 
 .stikey-confirm-text {
@@ -147,24 +145,24 @@
   outline: none;
 }
 
-.stikey-confirm-btn.stikey-yes {
+.stikey-confirm-btn.stikey-yes,
+.stikey-confirm-btn.stikey-yes:hover {
   background: var(--sk-accent);
-  color: #fff;
+  color: var(--sk-on-accent);
 }
 
 .stikey-confirm-btn.stikey-yes:hover {
   filter: brightness(1.08);
-  background: var(--sk-accent);
-  color: #fff;
 }
 
 .stikey-status {
   padding: 8px 14px;
-  font-size: 15px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 500;
   color: var(--sk-fg);
 }
 
 .stikey-status.stikey-error {
-  color: #f15c6d;
+  color: var(--sk-error);
 }

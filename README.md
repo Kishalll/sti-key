@@ -10,7 +10,7 @@
 
 > [🤝 **Architecture & Contributor Guide (`CONTRIBUTING.md`)**](CONTRIBUTING.md) &nbsp;|&nbsp; [📋 **Master Engineering Plan (`docs/plan.md`)**](docs/plan.md)
 
-Sti-Key is a self-hosted desktop and web application that links to your WhatsApp account as a companion device. It indexes a local library of static and animated video stickers, automatically replaces `.tag` triggers in WhatsApp chats with native floating stickers, and lets you save new stickers directly from chats by replying with `.save`.
+Sti-Key is a self-hosted desktop and web application that links to your WhatsApp account as a companion device. It indexes a local library of static and animated video stickers, automatically replaces `\tag` triggers in WhatsApp chats with native floating stickers, and lets you save new stickers directly from chats by replying with `\save`.
 
 ---
 
@@ -18,19 +18,19 @@ Sti-Key is a self-hosted desktop and web application that links to your WhatsApp
 
 - **Zero Disk Scans on Chat Messages:** All tag queries evaluate in sub-millisecond time against a synchronized in-memory RAM index. Chat traffic never triggers SQLite queries or file scans.
 - **True Native Stickers:** All outgoing media is formatted as valid 512x512 WebP buffers (up to 100 KB for static picture stickers; up to 500 KB and 10 seconds maximum for animated video stickers) and sent through WhatsApp's native sticker payload.
-- **In-Chat Sticker Saver (`.save`):** Reply with `.save` or `.save <tag>` to any sticker someone sends in chat. The bot saves and indexes it immediately, assigns sequential default names (`untitled1`, `untitled2`) if no tag is provided, deletes your command text from chat, and pushes a real-time notification popup to your screen.
+- **In-Chat Sticker Saver (`\save`):** Reply with `\save` or `\save <tag>` to any sticker someone sends in chat. The bot saves and indexes it immediately, assigns sequential default names (`untitled1`, `untitled2`) if no tag is provided, deletes your command text from chat, and pushes a real-time notification popup to your screen.
 - **Interactive Floating Picker:** When multiple stickers share a tag (or match as prefixes/substrings), a keyboard and mouse picker overlay opens instantly via WebSocket. Navigate with Arrow keys, Tab, or mouse, and press Enter to send.
-- **Preserved Quoted Context:** If you swipe-to-reply to someone's message when typing `.tag`, the resulting sticker lands as a direct quoted reply to that person.
+- **Preserved Quoted Context:** If you swipe-to-reply to someone's message when typing `\tag`, the resulting sticker lands as a direct quoted reply to that person.
 - **Bulk Archive Importer:** Drag and drop `.zip` or `.wastickers` archives. Unpack files into a flashcard review queue with live similarity suggestions and three filter modes (`stickers_only`, `media_only`, and `both`).
 - **Dynamic Bitrate Formula:** Animated stickers dynamically calculate video bitrate based on trimmed duration, guaranteeing files land under WhatsApp's strict 500 KB limit.
-- **Silent False-Trigger Ignore:** Messages like `...okay` or `.env` that do not match existing tags are left completely untouched in chat.
+- **Silent False-Trigger Ignore:** Messages like `\n` or `\env` that do not match existing tags are left completely untouched in chat.
 
 ---
 
 ## Architecture Overview
 
 ```text
-User sends ".cat" in WhatsApp
+User sends "\cat" in WhatsApp
          │
          ▼
 WhatsApp Companion Listener (Baileys)
@@ -45,24 +45,24 @@ In-Memory RAM Index (TagIndexService)
          ├── 1 Match (Fast Path):
          │     ├── Read 512x512 WebP buffer from disk
          │     ├── Send native sticker (attaching quoted context if present)
-         │     └── Delete original ".cat" trigger message from chat
+         │     └── Delete original "\cat" trigger message from chat
          │
          └── 2+ Matches (Interactive Picker Path):
                ├── Store PendingTrigger (chatJid, msgKey, quotedContext)
                ├── Emit "PICKER_OPEN" event over WebSocket (ws://localhost:3001)
                ├── User picks sticker via Keyboard (Arrow + Enter) or Mouse click
                ├── Send selected sticker with quoted context
-               └── Delete original ".cat" trigger message from chat
+               └── Delete original "\cat" trigger message from chat
 ```
 
 ### In-Chat Sticker Saver Workflow
 
 ```text
-User replies ".save [tag]" to a sticker
+User replies "\save [tag]" to a sticker
          │
          ├── Filter: fromMe === true && quoted message contains sticker
          │
-         ├── Delete ".save" message from chat immediately
+         ├── Delete "\save" message from chat immediately
          ├── Determine tag: use provided tag or auto-assign lowest unused "untitledN"
          ├── Download media buffer via Baileys downloadMediaMessage
          ├── Write directly to storage/stickers/<uuid>.webp (with Sharp / FFmpeg fallback)
@@ -158,7 +158,7 @@ sti-key/
    - Click the status dot in the header, then **Connect**.
    - Scan the QR code with your phone (Settings > Linked devices > Link a device). The dot turns green once linked.
 
-Once installed, open `web.whatsapp.com`. Whenever you type `.tag` (such as `.cat`), a strip of matching stickers appears above your WhatsApp typing bar, also mid-sentence (only the `.tag` is removed). You can also click any sticker in the side panel to send it to the open chat, replies included. Pressing Enter or clicking a sticker clears your input and dispatches the sticker directly into the active chat without ever posting or deleting text.
+Once installed, open `web.whatsapp.com`. Whenever you type `\tag` (such as `\cat`), a strip of matching stickers appears above your WhatsApp typing bar, also mid-sentence (only the `\tag` is removed). You can also click any sticker in the side panel to send it to the open chat, replies included. Pressing Enter or clicking a sticker clears your input and dispatches the sticker directly into the active chat without ever posting or deleting text.
 
 ---
 
@@ -196,10 +196,10 @@ The backend server exposes these endpoints:
 ### WebSocket Events (`ws://localhost:3001`)
 
 - `WA_STATUS`: Broadcasts `{ status: "disconnected" | "qr_ready" | "connected", qrDataUrl: string | null }`.
-- `PICKER_OPEN`: Pushes candidates list when a multi-match `.tag` trigger fires.
+- `PICKER_OPEN`: Pushes candidates list when a multi-match `\tag` trigger fires.
 - `PICKER_SELECT`: Sent by UI client when user selects a sticker by keyboard or mouse.
 - `PICKER_CANCEL`: Sent by UI client on Escape or 30-second timeout.
-- `TOAST_NOTIFY`: Real-time notification for `.save` events (`"Saved sticker as: <tag>"` or `"Unable to save sticker"`).
+- `TOAST_NOTIFY`: Real-time notification for `\save` events (`"Saved sticker as: <tag>"` or `"Unable to save sticker"`).
 
 ---
 
@@ -215,5 +215,5 @@ The test runner executes five sequential verification suites:
 1. `test:phase1`: SQLite database schema, WAL mode, RAM index, and three-tier similarity ranking.
 2. `test:phase2`: Sharp static conversion (under 100 KB) and FFmpeg animated conversion (under 500 KB, 15 fps, 512x512).
 3. `test:phase3`: REST API routes, file uploads, archive unpacking, and staging queue.
-4. `test:phase4`: WhatsApp Baileys message parser, quoted context builder, `.save` parser, and WebSocket events.
-5. `test:phase6`: End-to-end integration covering archive import, fast path, interactive picker selection, and `.save` auto-naming.
+4. `test:phase4`: WhatsApp Baileys message parser, quoted context builder, `\save` parser, and WebSocket events.
+5. `test:phase6`: End-to-end integration covering archive import, fast path, interactive picker selection, and `\save` auto-naming.

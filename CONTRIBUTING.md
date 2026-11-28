@@ -18,9 +18,9 @@ Baileys Listener (messages.upsert)
                ├── Filter 2: Extract text from conversation or extendedTextMessage
                ├── Filter 3: Check regex triggers
                │
-               ├── Trigger A: ^\.save(?:\s+([a-zA-Z0-9_-]+))?$
+               ├── Trigger A: ^\\save(?:\s+([a-zA-Z0-9_-]+))?$
                │     ├── Must quote a sticker message
-               │     ├── Delete ".save" message from chat immediately
+               │     ├── Delete "\save" message from chat immediately
                │     ├── Assign tag (custom name or lowest unused "untitledN")
                │     ├── Download media buffer via downloadMediaMessage
                │     ├── Save to storage/stickers/<uuid>.webp
@@ -132,23 +132,23 @@ When working with `@whiskeysockets/baileys`:
    ```
 
 3. **Order of Operations on Dispatch:**
-   Always send the sticker with the `quoted` option first, await the send confirmation, and only then delete the user's `.tag` trigger message using `await sock.sendMessage(chatJid, { delete: msg.key })`. Deleting the text first causes client scroll jumps on mobile devices.
+   Always send the sticker with the `quoted` option first, await the send confirmation, and only then delete the user's `\tag` trigger message using `await sock.sendMessage(chatJid, { delete: msg.key })`. Deleting the text first causes client scroll jumps on mobile devices.
 
 ---
 
-## 5. In-Chat Sticker Saver (`.save`)
+## 5. In-Chat Sticker Saver (`\save`)
 
 ### Trigger Rule
-- Matches regex: `^\.save(?:\s+([a-zA-Z0-9_-]+))?$`
+- Matches regex: `^\\save(?:\s+([a-zA-Z0-9_-]+))?$`
 - Must quote a message containing `stickerMessage`.
 - Must have `fromMe: true`.
 
 ### Tag Assignment
-- If tag is provided (e.g., `.save cool_cat`), normalize to trimmed lowercase with underscores.
-- If tag is omitted (bare `.save`), call `tagIndex.getNextUntitledTag()` which checks memory and returns the lowest unused default name (`untitled1`, `untitled2`, etc.).
+- If tag is provided (e.g., `\save cool_cat`), normalize to trimmed lowercase with underscores.
+- If tag is omitted (bare `\save`), call `tagIndex.getNextUntitledTag()` which checks memory and returns the lowest unused default name (`untitled1`, `untitled2`, etc.).
 
 ### Message Deletion and Feedback
-- Delete the `.save` command message immediately so it acts as an invisible local trigger.
+- Delete the `\save` command message immediately so it acts as an invisible local trigger.
 - Download media buffer via `downloadMediaMessage`.
 - Save buffer to `storage/stickers/<uuid>.webp` and index in SQLite and RAM index.
 - Broadcast `TOAST_NOTIFY` over WebSocket to render a desktop popup notification ("Saved sticker as: <tag>" or "Unable to save sticker").
@@ -167,7 +167,7 @@ sti-key/
 │   │   │   ├── ImporterTab.tsx      # Archive uploader, flashcard queue, similarity strip
 │   │   │   ├── WhatsAppTab.tsx      # QR code pairing and unlink controls
 │   │   │   ├── PickerOverlay.tsx    # Keyboard and mouse multi-match selector
-│   │   │   └── ToastContainer.tsx   # Real-time .save notification toasts
+│   │   │   └── ToastContainer.tsx   # Real-time \save notification toasts
 │   │   ├── hooks/
 │   │   │   └── useWebSocket.ts      # WebSocket connection and event dispatch
 │   │   ├── types.ts                 # Client data models
@@ -185,7 +185,7 @@ sti-key/
 │   │   │   ├── TagIndexService.ts   # In-memory RAM index with three-tier search
 │   │   │   ├── MediaConverterService.ts # Sharp static and FFmpeg animated pipelines
 │   │   │   ├── StagingService.ts    # ZIP archive extraction and staging queue
-│   │   │   └── WhatsAppService.ts   # Baileys socket, .tag triggers, and .save saver
+│   │   │   └── WhatsAppService.ts   # Baileys socket, \tag triggers, and \save saver
 │   │   ├── routes/
 │   │   │   ├── stickers.ts          # REST CRUD for stickers
 │   │   │   ├── staging.ts           # REST endpoints for archive uploads and commits

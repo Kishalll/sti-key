@@ -228,19 +228,6 @@
     };
   }
 
-  // Match WhatsApp's own surface: use its background and pick light or dark from it
-  function applyWhatsAppTheme(el) {
-    for (; el; el = el.parentElement) {
-      const color = getComputedStyle(el).backgroundColor;
-      const rgb = color.match(/[\d.]+/g)?.map(Number);
-      if (!rgb || (rgb.length === 4 && rgb[3] === 0)) continue;
-      const luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
-      pickerElem.dataset.theme = luminance < 0.5 ? "dark" : "light";
-      pickerElem.style.setProperty("--sk-bg", color);
-      return;
-    }
-  }
-
   function positionAboveChatBar() {
     const footer = document.querySelector("#main footer") || document.querySelector("footer");
     if (!footer) return;
@@ -248,7 +235,6 @@
     pickerElem.style.bottom = `${window.innerHeight - rect.top + 6}px`;
     pickerElem.style.left = `${rect.left + 12}px`;
     pickerElem.style.maxWidth = `${rect.width - 24}px`;
-    applyWhatsAppTheme(footer);
   }
 
   const CHECK_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -352,7 +338,7 @@
         ${activeCandidates
           .map(
             (stk, idx) => `
-          <button type="button" class="stikey-item ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}" aria-label=".${stk.tag}">
+          <button type="button" class="stikey-item ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}" aria-label="\\${stk.tag}">
             <img src="${stk.dataUrl || stk.file_path}" alt="" class="stikey-img" />
           </button>
         `
@@ -360,7 +346,7 @@
           .join("")}
       </div>
       <div class="stikey-meta">
-        <span class="stikey-tag">.${chosen.tag}${count > 1 ? `<span class="stikey-count">${selectedIndex + 1}/${count}</span>` : ""}</span>
+        <span class="stikey-tag">\\${chosen.tag}${count > 1 ? `<span class="stikey-count">${selectedIndex + 1}/${count}</span>` : ""}</span>
         <span class="stikey-hint">Enter to send, Esc to close</span>
       </div>
     `;
@@ -401,7 +387,7 @@
     const tag = pickerElem.querySelector(".stikey-tag");
     if (tag && chosen) {
       const count = activeCandidates.length;
-      tag.innerHTML = `.${chosen.tag}${count > 1 ? `<span class="stikey-count">${idx + 1}/${count}</span>` : ""}`;
+      tag.innerHTML = `\\${chosen.tag}${count > 1 ? `<span class="stikey-count">${idx + 1}/${count}</span>` : ""}`;
     }
   }
 
@@ -415,14 +401,14 @@
     activeQuery = "";
   }
 
-  // Only ".tag" goes, whatever else you typed stays in the box
+  // Only "\\tag" goes, whatever else you typed stays in the box
   function removeTagFromInput(query) {
     const input = getChatInput();
     const sel = window.getSelection();
     if (!input || !sel?.rangeCount) return;
     input.focus();
     for (let i = 0; i < query.length + 1; i++) sel.modify("extend", "backward", "character");
-    if (sel.toString() === `.${query}`) document.execCommand("delete", false, null);
+    if (sel.toString() === `\\${query}`) document.execCommand("delete", false, null);
     else sel.collapseToEnd();
   }
 
@@ -464,7 +450,7 @@
     }
   }
 
-  // Shared by the .tag picker and the side panel, so both follow the same strict rules
+  // Shared by the tag picker and the side panel, so both follow the same strict rules
   function sendSticker(stickerId) {
     const ctx = getActiveChatContext();
     console.log("[Sti-Key] Sending sticker:", { stickerId, ctx });
@@ -532,7 +518,7 @@
       }
 
       const before = textBeforeCaret(target);
-      const match = before === null ? null : cleanInputText(before).match(/(?:^|\s)\.([a-zA-Z0-9_-]{1,32})$/);
+      const match = before === null ? null : cleanInputText(before).match(/(?:^|\s)\\([a-zA-Z0-9_-]{1,32})$/);
 
       if (match) {
         const query = match[1];
@@ -630,6 +616,14 @@
     },
     true
   );
+
+  // Tell the side panel which theme WhatsApp is in, it follows unless you pick one there
+  function reportTheme() {
+    const waTheme = document.body.classList.contains("dark") ? "dark" : "light";
+    extensionApi.storage.local.set({ waTheme });
+  }
+  reportTheme();
+  new MutationObserver(reportTheme).observe(document.body, { attributes: true, attributeFilter: ["class"] });
 
   console.log("[Sti-Key] WhatsApp Web Live Autocomplete Extension initialized.");
 })();

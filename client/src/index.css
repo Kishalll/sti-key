@@ -1,49 +1,104 @@
 @import "tailwindcss";
+@import "@fontsource-variable/roboto";
 
-/* WhatsApp Web palette, follows the system light/dark setting like WhatsApp does */
-:root {
+/* WhatsApp Web's own WDS tokens. data-theme comes from WhatsApp's mode or the header toggle,
+   the media query only covers the moment before the script sets it */
+:root,
+:root[data-theme="light"] {
   --bg: #ffffff;
-  --panel: #f0f2f5;
-  --hover: #f5f6f6;
-  --line: #e9edef;
-  --fg: #111b21;
-  --muted: #667781;
-  --accent: #008069;
+  --panel: #f7f5f3;
+  --raised: #ffffff;
+  --hover: rgba(194, 189, 184, 0.15);
+  --pressed: rgba(0, 0, 0, 0.2);
+  --line: rgba(0, 0, 0, 0.1);
+  --fg: #0a0a0a;
+  --muted: rgba(0, 0, 0, 0.6);
+  --disabled: #bdbdbd;
+  --accent: #1daa61;
   --accent-fg: #ffffff;
+  --accent-text: #1b8755;
   --accent-soft: #d9fdd3;
-  --danger: #d0153f;
-  --warn: #b26b00;
+  --accent-soft-fg: #15603e;
+  --danger: #ea0038;
+  --danger-soft: #fde8eb;
+  --warn: #ffb938;
+  --inverse: #242626;
+  --inverse-fg: #ffffff;
+  --shadow: 11, 20, 26;
+  color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111b21;
-    --panel: #202c33;
-    --hover: #2a3942;
-    --line: #222d34;
-    --fg: #e9edef;
-    --muted: #8696a0;
-    --accent: #00a884;
-    --accent-fg: #111b21;
-    --accent-soft: #005c4b;
-    --danger: #f15c6d;
-    --warn: #ffbc38;
+  :root:not([data-theme="light"]) {
+    --bg: #161717;
+    --panel: #1d1f1f;
+    --raised: #1d1f1f;
+    --hover: rgba(255, 255, 255, 0.1);
+    --pressed: rgba(255, 255, 255, 0.2);
+    --line: rgba(255, 255, 255, 0.1);
+    --fg: #fafafa;
+    --muted: rgba(255, 255, 255, 0.6);
+    --disabled: #424445;
+    --accent: #21c063;
+    --accent-fg: #0a0a0a;
+    --accent-text: #21c063;
+    --accent-soft: #103529;
+    --accent-soft-fg: #d9fdd3;
+    --danger: #fb5061;
+    --danger-soft: #321622;
+    --warn: #ffd279;
+    --inverse: #eeeeee;
+    --inverse-fg: #0a0a0a;
+    --shadow: 0, 0, 0;
+    color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #161717;
+  --panel: #1d1f1f;
+  --raised: #1d1f1f;
+  --hover: rgba(255, 255, 255, 0.1);
+  --pressed: rgba(255, 255, 255, 0.2);
+  --line: rgba(255, 255, 255, 0.1);
+  --fg: #fafafa;
+  --muted: rgba(255, 255, 255, 0.6);
+  --disabled: #424445;
+  --accent: #21c063;
+  --accent-fg: #0a0a0a;
+  --accent-text: #21c063;
+  --accent-soft: #103529;
+  --accent-soft-fg: #d9fdd3;
+  --danger: #fb5061;
+  --danger-soft: #321622;
+  --warn: #ffd279;
+  --inverse: #eeeeee;
+  --inverse-fg: #0a0a0a;
+  --shadow: 0, 0, 0;
+  color-scheme: dark;
 }
 
 @theme inline {
   --color-bg: var(--bg);
   --color-panel: var(--panel);
+  --color-raised: var(--raised);
   --color-hover: var(--hover);
+  --color-pressed: var(--pressed);
   --color-line: var(--line);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
+  --color-disabled: var(--disabled);
   --color-accent: var(--accent);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-text: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
+  --color-accent-soft-fg: var(--accent-soft-fg);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --color-warn: var(--warn);
-  --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, "Lucida Grande", Arial, Ubuntu, Cantarell, "Fira Sans", sans-serif;
+  --color-inverse: var(--inverse);
+  --color-inverse-fg: var(--inverse-fg);
+  --font-sans: "Roboto Variable", Roboto, "Helvetica Neue", Helvetica, sans-serif;
 }
 
 html,
@@ -54,17 +109,21 @@ body {
 
 body {
   font-size: 14px;
+  line-height: 20px;
   -webkit-font-smoothing: antialiased;
 }
 
 ::selection {
   background: var(--accent-soft);
-  color: var(--fg);
+  color: var(--accent-soft-fg);
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* In the base layer so a component's own focus style (like the rename field's ring) wins */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 * {
@@ -74,6 +133,13 @@ body {
 
 input {
   caret-color: var(--accent);
+}
+
+/* Theme switch: the new snapshot is revealed by a clip-path circle from the toggle (see useTheme) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
 }
 
 @keyframes rise {

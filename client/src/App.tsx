@@ -6,6 +6,9 @@ import { WhatsAppTab } from "./components/WhatsAppTab";
 import { PickerOverlay } from "./components/PickerOverlay";
 import { ToastContainer } from "./components/ToastContainer";
 import { useWebSocket } from "./hooks/useWebSocket";
+import { useTheme } from "./hooks/useTheme";
+import { useOnWhatsApp } from "./hooks/useOnWhatsApp";
+import { ElsewhereView } from "./components/ElsewhereView";
 
 export function App() {
   const [view, setView] = useState<View>("library");
@@ -21,16 +24,20 @@ export function App() {
     cancelPicker,
     dismissToast,
   } = useWebSocket();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const onWhatsApp = useOnWhatsApp();
 
-  // A ".save" from chat adds a sticker, so reload the library
+  // A "\save" from chat adds a sticker, so reload the library
   const lastToast = toasts[toasts.length - 1];
   useEffect(() => {
     if (lastToast?.status === "success") setLibraryVersion((v) => v + 1);
   }, [lastToast?.id]);
 
+  if (!onWhatsApp) return <ElsewhereView />;
+
   return (
     <div className="min-h-screen flex flex-col bg-bg text-fg font-sans">
-      <Header view={view} onViewChange={setView} status={status} />
+      <Header view={view} onViewChange={setView} status={status} theme={theme} onToggleTheme={toggleTheme} />
 
       <main className="flex-1">
         {view === "library" && (

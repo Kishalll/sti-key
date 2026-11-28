@@ -99,8 +99,24 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // Toolbar icon opens the dashboard: Chrome side panel, Firefox sidebar
+const WHATSAPP = "https://web.whatsapp.com/";
+
 if (extensionApi.sidePanel) {
   extensionApi.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.error);
+
+  // Chrome can scope the panel to a tab: only WhatsApp tabs get it, so switching away hides it
+  const scopePanel = (tabId, url) =>
+    extensionApi.sidePanel
+      .setOptions({ tabId, path: "dashboard/index.html", enabled: Boolean(url?.startsWith(WHATSAPP)) })
+      .catch(console.error);
+
+  extensionApi.sidePanel.setOptions({ enabled: false }).catch(console.error);
+  extensionApi.tabs.query({ url: `${WHATSAPP}*` }).then((tabs) => tabs.forEach((t) => scopePanel(t.id, t.url)));
+  extensionApi.tabs.onUpdated.addListener((tabId, info, tab) => {
+    if (info.url || info.status === "loading") scopePanel(tabId, tab.url);
+  });
 } else if (extensionApi.sidebarAction) {
+  // Firefox's sidebar is per window and can't be closed without a click, the panel itself
+  // shows a "go to WhatsApp" page on other tabs instead
   extensionApi.action.onClicked.addListener(() => extensionApi.sidebarAction.toggle());
 }
