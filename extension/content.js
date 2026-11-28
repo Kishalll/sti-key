@@ -10,8 +10,8 @@
   let pendingConfirm = null;
   let statusTimer = null;
 
-  const REPLY_PREVIEW_SELECTOR =
-    "#main footer [data-testid='quoted-message'], #main footer div[role='region'], #main footer [data-testid='reply-preview'], footer [data-testid='quoted-message']";
+  const REPLY_PREVIEW_SELECTOR = "#main footer [data-testid='quoted-message']";
+  const QUOTE_SELECTOR = "[data-testid='quoted-message']";
 
   function cleanInputText(str) {
     if (!str) return "";
@@ -33,6 +33,88 @@
       }
     }
     return null;
+  }
+
+  // WhatsApp draws emoji as tiny gif images: put their characters back, drop media thumbnails.
+  // In the reply bar the first line is the sender
+  function readableText(el, skipFirstLine, firstLineOnly = false) {
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll("img").forEach((img) =>
+      img.replaceWith(img.getAttribute("src")?.startsWith("data:image/gif") ? img.getAttribute("alt") || "" : "")
+    );
+    document.body.appendChild(clone).style.cssText = "position:fixed;left:-9999px;white-space:pre-wrap";
+    const lines = (clone.innerText || "").split("\n").map((l) => l.trim()).filter(Boolean);
+    clone.remove();
+    if (firstLineOnly) return lines[0] || "";
+    return (skipFirstLine ? lines.slice(1) : lines).join(" ");
+  }
+
+  function normalize(text) {
+    return text.replace(/\s+/g, " ").trim().toLowerCase();
+  }
+
+  // What a message says itself, leaving out the message it quotes
+  function ownText(msgEl) {
+    const parts = [...msgEl.querySelectorAll("[data-testid='selectable-text']")].filter(
+      (el) => !el.closest(QUOTE_SELECTOR)
+    );
+    return normalize(parts.map((el) => readableText(el, false)).join(" "));
+  }
+
+  // WhatsApp dropped the in/out classes, but our own bubbles still sit on the right half
+  function isMine(msgEl) {
+    const chat = document.querySelector("#main").getBoundingClientRect();
+    const box = msgEl.querySelector("[data-testid='msg-container']").getBoundingClientRect();
+    return box.left + box.width / 2 > chat.left + chat.width / 2;
+  }
+
+  function senderName(msgEl) {
+    const pre = msgEl.querySelector("[data-pre-plain-text]")?.getAttribute("data-pre-plain-text") || "";
+    const fromPre = pre.replace(/^\[[^\]]*\]\s*/, "").replace(/:\s*$/, "").trim();
+    if (fromPre) return fromPre;
+    const author = [...msgEl.querySelectorAll("[data-testid='author']")].find((a) => !a.closest(QUOTE_SELECTOR));
+    return author ? readableText(author, false) : "";
+  }
+
+  // The reply bar has no message id, so match its sender and text against the messages on screen.
+  // One match is the answer. Several (same text twice) need your last click to be one of them
+  function findRepliedMessage(preview) {
+    // First line is the sender ("You" for your own messages, which has no author element), the rest is the text
+    const author = readableText(preview, false, true);
+    const rawText = readableText(preview, true);
+    const truncated = /(…|\.\.\.)$/.test(rawText);
+    const text = normalize(rawText.replace(/(…|\.\.\.)$/, ""));
+    const replyingToSelf = normalize(author) === "you";
+
+    const messages = [...document.querySelectorAll("#main [data-id]")].filter(
+      (el) => el.querySelector("[data-testid='msg-container']") && !el.closest("footer")
+    );
+    const sameSender = messages.filter((el) => {
+      if (isMine(el) !== replyingToSelf) return false;
+      if (replyingToSelf) return true;
+      const name = senderName(el);
+      return !name || normalize(name) === normalize(author);
+    });
+
+    const byText = sameSender.filter((el) => {
+      const own = ownText(el);
+      return own && (own === text || (truncated && own.startsWith(text)));
+    });
+    // Text-less messages (stickers, photos) only count when the reply bar shows media too
+    const mediaPreview = Boolean(
+      preview.querySelector("img:not([src^='data:image/gif']), video, [data-testid='sticker-container']")
+    );
+    const pool = byText.length ? byText : mediaPreview ? sameSender.filter((el) => !ownText(el)) : [];
+
+    const chosen =
+      pool.length === 1 ? pool[0] : pool.find((el) => el.getAttribute("data-id") === lastInteractedDataId);
+    if (!chosen) return null;
+    return {
+      id: chosen.getAttribute("data-id"),
+      fromMe: replyingToSelf,
+      sender: replyingToSelf ? undefined : author,
+      text: rawText,
+    };
   }
 
   function getChatInput() {
@@ -111,23 +193,8 @@
       }
 
       if (!chatTitle) {
-        const titleEl = mainHeader.querySelector("span[title]");
-        chatTitle = titleEl?.getAttribute("title") || titleEl?.textContent?.trim() || null;
-      }
-
-      if (!chatTitle) {
-        const spans = Array.from(mainHeader.querySelectorAll("span[dir='auto']"));
-        for (const span of spans) {
-          const t = span.textContent?.trim();
-          if (
-            t &&
-            t.length > 0 &&
-            !/^(online|typing\.\.\.|click here|last seen)/i.test(t)
-          ) {
-            chatTitle = t;
-            break;
-          }
-        }
+        // First line is the chat name, the next one is the member list or "online"
+        chatTitle = headerText.split("\n").map((l) => l.trim()).find(Boolean) || null;
       }
 
       if (!chatJid) {
@@ -141,51 +208,22 @@
           }
         }
       }
-
-      if (!chatJid && chatTitle && /^\+?[0-9\s-]+$/.test(chatTitle)) {
-        const cleanPhone = chatTitle.replace(/[^0-9]/g, "");
-        if (cleanPhone.length >= 7) {
-          chatJid = `${cleanPhone}@s.whatsapp.net`;
-        }
-      }
     }
 
-    // Quoted reply context
+    // Quoted reply context: work out which message the reply bar is showing
     const replyPreview = document.querySelector(REPLY_PREVIEW_SELECTOR);
-
-    let quotedStanzaId = undefined;
-    let quotedParticipant = undefined;
-    let quotedFromMe = undefined;
-    let quotedText = undefined;
-
-    if (replyPreview && lastInteractedDataId) {
-      const parts = lastInteractedDataId.split("_");
-      if (parts.length >= 3) {
-        // Older WhatsApp Web format: fromMe_chatJid_msgId[_participant]
-        quotedFromMe = parts[0] === "true";
-        quotedStanzaId = parts[2];
-        if (parts.length > 3) {
-          quotedParticipant = parts[3];
-        }
-      } else {
-        quotedStanzaId = lastInteractedDataId;
-        const msgEl = document.querySelector(`#main [data-id="${CSS.escape(lastInteractedDataId)}"]`);
-        quotedFromMe = Boolean(msgEl?.closest(".message-out") || msgEl?.querySelector(".message-out"));
-      }
-      // shortcut: preview's first line is the sender name, the rest is the quoted text
-      const lines = (replyPreview.innerText || "").split("\n").map((l) => l.trim()).filter(Boolean);
-      quotedText = (lines.length > 1 ? lines.slice(1) : lines).join(" ");
-    }
+    const reply = replyPreview ? findRepliedMessage(replyPreview) : null;
 
     return {
       chatJid,
       chatTitle,
       isSelfChat,
       recentStanzaIds,
-      quotedStanzaId,
-      quotedParticipant,
-      quotedFromMe,
-      quotedText,
+      quotedStanzaId: reply?.id,
+      quotedFromMe: reply?.fromMe,
+      quotedSender: reply?.sender,
+      quotedText: reply?.text,
+      replyUnclear: Boolean(replyPreview) && !reply,
       hasReplyPreview: Boolean(replyPreview),
     };
   }
@@ -371,32 +409,8 @@
   }
 
   function closeReplyPreviewIfOpen() {
-    const preview = document.querySelector(REPLY_PREVIEW_SELECTOR);
-    if (!preview) return;
-
-    // The X sits next to the quoted text, so search a few levels up from it, but never the whole footer
-    const footer = preview.closest("footer");
-    const xSelector =
-      "[data-icon*='x'], [data-icon*='close'], [data-icon*='cancel'], [aria-label*='ancel'], [aria-label*='lose'], [data-testid='cancel-reply']";
-    let scope = preview;
-    for (let i = 0; i < 4 && scope && scope !== footer; i++, scope = scope.parentElement) {
-      const x = scope.querySelector(xSelector);
-      if (x) {
-        (x.closest("button, [role='button']") || x).click();
-        return;
-      }
-    }
-
-    // Fallback: Escape in the message box is WhatsApp's own "cancel reply" shortcut
-    const input = getChatInput();
-    if (input) {
-      input.focus();
-      for (const type of ["keydown", "keyup"]) {
-        input.dispatchEvent(new KeyboardEvent(type, { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
-      }
-    }
+    document.querySelector("#main footer button[aria-label='Cancel']")?.click();
   }
-
 
   function searchStickers(query) {
     return new Promise((resolve) => {
@@ -445,6 +459,15 @@
       return;
     }
 
+    if (ctx.replyUnclear) {
+      const hint = pickerElem?.querySelector(".stikey-hint");
+      if (hint) {
+        hint.textContent = "Can't tell which message you're replying to. Click it, then try again.";
+        hint.classList.add("stikey-error");
+      }
+      return;
+    }
+
     clearWhatsAppInput(inputEl);
     hidePicker();
 
@@ -455,8 +478,8 @@
       isSelfChat: ctx.isSelfChat,
       recentStanzaIds: ctx.recentStanzaIds,
       quotedStanzaId: ctx.quotedStanzaId,
-      quotedParticipant: ctx.quotedParticipant,
       quotedFromMe: ctx.quotedFromMe,
+      quotedSender: ctx.quotedSender,
       quotedText: ctx.quotedText,
     });
   }

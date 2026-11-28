@@ -27,6 +27,7 @@ router.post("/send-direct", async (req: Request, res: Response) => {
     quotedParticipant,
     quotedFromMe,
     quotedText,
+    quotedSender,
     allowUnquoted,
   } = req.body;
   if (!stickerId) {
@@ -45,6 +46,7 @@ router.post("/send-direct", async (req: Request, res: Response) => {
       quotedParticipant,
       quotedFromMe,
       quotedText,
+      quotedSender,
       allowUnquoted,
     });
     res.json({ success: true, quote });

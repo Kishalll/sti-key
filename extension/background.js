@@ -51,7 +51,7 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === "SEND_STICKER_DIRECT") {
     (async () => {
       try {
-        const { stickerId, chatJid, chatTitle, isSelfChat, recentStanzaIds, quotedStanzaId, quotedParticipant, quotedFromMe, quotedText, allowUnquoted } = message;
+        const { stickerId, chatJid, chatTitle, isSelfChat, recentStanzaIds, quotedStanzaId, quotedParticipant, quotedFromMe, quotedText, quotedSender, allowUnquoted } = message;
 
         console.log("[Sti-Key Background] Attempting direct sticker dispatch:", {
           stickerId,
@@ -62,8 +62,7 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           quotedStanzaId,
         });
 
-        // 1. Try primary endpoint /api/whatsapp/send-direct
-        let res = await fetch(`${SERVER_URL}/api/whatsapp/send-direct`, {
+        const res = await fetch(`${SERVER_URL}/api/whatsapp/send-direct`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -76,19 +75,10 @@ extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             quotedParticipant,
             quotedFromMe,
             quotedText,
+            quotedSender,
             allowUnquoted,
           }),
         });
-
-        // 2. Fallback to /api/whatsapp/send-sticker if /send-direct is not registered (404)
-        if (!res.ok && res.status === 404 && chatJid) {
-          console.warn("[Sti-Key Background] /send-direct returned 404, falling back to /send-sticker");
-          res = await fetch(`${SERVER_URL}/api/whatsapp/send-sticker`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ chatJid, stickerId }),
-          });
-        }
 
         let data = {};
         try {

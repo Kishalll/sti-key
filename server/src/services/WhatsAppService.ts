@@ -7,6 +7,7 @@ import makeWASocket, {
   type WASocket,
   type WAMessage,
   type Contact,
+  type GroupParticipant,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import qrcode from "qrcode";
@@ -49,6 +50,7 @@ export class WhatsAppService {
   private lastActiveJid: string | null = null;
   private recentMessagesMap = new Map<string, WAMessage>();
   private maxCachedMessages: number;
+  private groupMembers = new Map<string, { at: number; participants: GroupParticipant[] }>();
 
   constructor() {
     this.authDir = path.resolve(process.cwd(), "../storage/auth_info");
@@ -475,6 +477,7 @@ export class WhatsAppService {
     quotedParticipant?: string;
     quotedFromMe?: boolean;
     quotedText?: string;
+    quotedSender?: string;
     allowUnquoted?: boolean;
   }): Promise<QuoteLevel> {
     console.log(`[WA DIRECT SEND START] Dispatch request for sticker ${params.stickerId}:`, {
@@ -513,78 +516,9 @@ export class WhatsAppService {
       }
     };
 
-    // 1. Resolve target JID by direct JID if provided
-    let targetJid = params.chatJid;
+    const targetJid = await this.resolveTarget(params, getSelfJid());
 
-    // 2. Resolve self-chat (Message yourself / Note to Self / You)
-    if (!targetJid) {
-      const titleLower = (params.chatTitle || "").toLowerCase().trim();
-      const meName = (this.sock?.user?.name || (this.sock as any)?.authState?.creds?.me?.name || "").toLowerCase().trim();
-      const selfJid = getSelfJid();
-      const myPhone = selfJid ? selfJid.replace(/@s\.whatsapp\.net$/, "") : "";
-
-      if (
-        params.isSelfChat === true ||
-        titleLower.includes("message yourself") ||
-        titleLower.includes("(you)") ||
-        titleLower === "you" ||
-        (meName && (titleLower === meName || titleLower.includes(meName))) ||
-        (myPhone && titleLower.includes(myPhone))
-      ) {
-        targetJid = selfJid || undefined;
-        if (targetJid) {
-          console.log(`[WA DIRECT SEND SUCCESS] Matched self-chat JID ${targetJid} from title "${params.chatTitle}"`);
-        }
-      }
-    }
-
-    // 3. Resolve target JID by matching message stanza IDs in the chat pane
-    if (!targetJid && params.recentStanzaIds && Array.isArray(params.recentStanzaIds)) {
-      for (let i = params.recentStanzaIds.length - 1; i >= 0; i--) {
-        const stanzaId = params.recentStanzaIds[i];
-        const jid = this.chatForMessageId(stanzaId);
-        if (jid) {
-          targetJid = jid;
-          console.log(`[WA DIRECT SEND SUCCESS] Matched destination JID ${targetJid} from active stanzaId ${stanzaId}`);
-          break;
-        }
-      }
-    }
-
-    // 4. Resolve target JID by matching chat title against cached groups and contacts
-    if (!targetJid && params.chatTitle) {
-      const searchTitle = params.chatTitle.toLowerCase().trim();
-      // Exact title match first
-      for (const [jid, title] of this.knownChats.entries()) {
-        const cleanTitle = title.toLowerCase().trim();
-        if (cleanTitle === searchTitle) {
-          targetJid = jid;
-          console.log(`[WA DIRECT SEND SUCCESS] Exact match JID ${targetJid} ("${title}") from chat title "${params.chatTitle}"`);
-          break;
-        }
-      }
-      // Substring match fallback
-      if (!targetJid) {
-        for (const [jid, title] of this.knownChats.entries()) {
-          const cleanTitle = title.toLowerCase().trim();
-          if (
-            (cleanTitle.length >= 3 && searchTitle.includes(cleanTitle)) ||
-            (searchTitle.length >= 3 && cleanTitle.includes(searchTitle))
-          ) {
-            targetJid = jid;
-            console.log(`[WA DIRECT SEND SUCCESS] Substring match JID ${targetJid} ("${title}") from chat title "${params.chatTitle}"`);
-            break;
-          }
-        }
-      }
-    }
-
-    if (!targetJid) {
-      console.error(`[WA DIRECT SEND ERROR] Destination chat JID could not be resolved`);
-      throw new Error("Destination chat JID could not be resolved. Please click in the chat conversation.");
-    }
-
-    const { quoted, level } = this.buildQuote(targetJid, params, getSelfJid());
+    const { quoted, level } = await this.buildQuote(targetJid, params, getSelfJid());
     if (params.quotedStanzaId && level === "none" && !params.allowUnquoted) {
       console.warn(`[WA DIRECT SEND] Reply to ${params.quotedStanzaId} can't be attached, asking the user`);
       throw new QuoteUnavailableError("Can't attach the reply to this message");
@@ -596,31 +530,124 @@ export class WhatsAppService {
     return level;
   }
 
+  // One ID per person: WhatsApp may know a contact by phone JID or by LID
+  private async canonicalJid(jid: string): Promise<string> {
+    if (!jid.endsWith("@lid")) return jid;
+    try {
+      const pn = await this.sock?.signalRepository.lidMapping.getPNForLID(jid);
+      return pn ? jidNormalizedUser(pn) : jid;
+    } catch {
+      return jid;
+    }
+  }
+
+  // Every signal from the page has to point at the same single chat, otherwise we don't send
+  private async resolveTarget(
+    params: { chatJid?: string; chatTitle?: string; isSelfChat?: boolean; recentStanzaIds?: string[] },
+    selfJid: string | null
+  ): Promise<string> {
+    const candidates = new Map<string, string>(); // canonical jid -> where it came from
+    const add = async (jid: string | null | undefined, source: string) => {
+      if (jid) candidates.set(await this.canonicalJid(jid), source);
+    };
+
+    if (params.isSelfChat) await add(selfJid, "self chat");
+    await add(params.chatJid, "page");
+    for (const id of params.recentStanzaIds ?? []) await add(this.chatForMessageId(id), "messages on screen");
+
+    const title = params.chatTitle?.toLowerCase().trim();
+    if (title && !params.isSelfChat) {
+      for (const [jid, name] of this.knownChats) {
+        if (name.toLowerCase().trim() === title) await add(jid, `name "${name}"`);
+      }
+    }
+
+    if (candidates.size === 1) {
+      const [[jid, source]] = candidates;
+      console.log(`[WA DIRECT SEND] Resolved ${jid} from ${source}`);
+      return jid;
+    }
+
+    const found = [...candidates].map(([jid, source]) => `${jid} (${source})`).join(", ");
+    console.error(`[WA DIRECT SEND ERROR] Chat for "${params.chatTitle}" is unclear: ${found || "no match"}`);
+    throw new Error(
+      candidates.size === 0
+        ? "Can't tell which chat this is yet. Wait for a new message in it, then try again."
+        : "This chat matches more than one contact or group, so nothing was sent."
+    );
+  }
+
   // Stored message gives an exact quote. Otherwise rebuild it from what the page shows,
   // except for someone else's group message where we don't know the sender
-  private buildQuote(
+  private async buildQuote(
     chatJid: string,
-    params: { quotedStanzaId?: string; quotedFromMe?: boolean; quotedText?: string },
+    params: { quotedStanzaId?: string; quotedFromMe?: boolean; quotedText?: string; quotedSender?: string },
     selfJid: string | null
-  ): { quoted?: WAMessage; level: QuoteLevel } {
+  ): Promise<{ quoted?: WAMessage; level: QuoteLevel }> {
     if (!params.quotedStanzaId) return { level: "none" };
 
     const stored = this.loadMessage(params.quotedStanzaId);
-    if (stored) return { quoted: stored, level: "full" };
+    if (stored) {
+      if ((await this.canonicalJid(stored.key.remoteJid || "")) !== chatJid) {
+        throw new Error("The message you're replying to belongs to a different chat");
+      }
+      return { quoted: stored, level: "full" };
+    }
 
     const isGroup = chatJid.endsWith("@g.us");
-    if (params.quotedText == null || (isGroup && !params.quotedFromMe)) return { level: "none" };
+    if (params.quotedText == null) return { level: "none" };
+
+    let participant: string | undefined;
+    if (isGroup) {
+      participant = params.quotedFromMe
+        ? selfJid ?? undefined
+        : (await this.findGroupMember(chatJid, params.quotedSender || "")) ?? undefined;
+      if (!participant) return { level: "none" };
+    }
 
     const quoted = {
       key: {
         remoteJid: chatJid,
         id: params.quotedStanzaId,
         fromMe: Boolean(params.quotedFromMe),
-        participant: isGroup ? selfJid ?? undefined : undefined,
+        participant,
       },
       message: { conversation: params.quotedText },
     } as WAMessage;
     return { quoted, level: "text" };
+  }
+
+  // The sender's name as WhatsApp Web shows it must match exactly one member of the group
+  private async findGroupMember(groupJid: string, senderName: string): Promise<string | null> {
+    const wanted = senderName.replace(/^~\s*/, "").trim().toLowerCase();
+    if (!wanted || !this.sock) return null;
+
+    let entry = this.groupMembers.get(groupJid);
+    if (!entry || Date.now() - entry.at > 5 * 60_000) {
+      try {
+        const meta = await this.sock.groupMetadata(groupJid);
+        entry = { at: Date.now(), participants: meta.participants };
+        this.groupMembers.set(groupJid, entry);
+      } catch (err) {
+        console.error(`[WA GROUP ERROR] Couldn't load members of ${groupJid}:`, err);
+        return null;
+      }
+    }
+
+    // Unsaved contacts show up as their phone number
+    const digits = wanted.replace(/\D/g, "");
+    const isPhone = /^\+?[\d\s()-]+$/.test(wanted) && digits.length >= 7;
+    const userPart = (jid: string) => jid.split("@")[0].split(":")[0];
+
+    const matches = entry.participants.filter((p) => {
+      const ids = [p.id, p.lid, p.phoneNumber].filter((x): x is string => Boolean(x));
+      if (isPhone) return ids.some((id) => userPart(id) === digits);
+      const names = [...ids.map((id) => this.knownChats.get(id)), p.name, p.notify];
+      return names.some((n) => n?.toLowerCase().trim() === wanted);
+    });
+
+    console.log(`[WA GROUP] "${senderName}" matched ${matches.length} member(s) in ${groupJid}`);
+    return matches.length === 1 ? matches[0].id : null;
   }
 
   public async sendDirectSticker(chatJid: string, stickerId: string): Promise<QuoteLevel> {
