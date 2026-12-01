@@ -9,7 +9,7 @@ Works in Chromium browsers (Chrome, Edge, Brave, 111+) and Firefox (128+), on Wi
 - **Send by tag.** Type `\cat` in the message box and a strip of matching stickers opens above it. Enter, Tab or a click sends; arrows move, Esc closes. Works mid-sentence too (`lol \cat`), only the tag is removed.
 - **Replies just work.** Open Reply on any message, then send a sticker. It goes out as a reply to that exact message, in DMs, groups and your own chat.
 - **Save stickers from chat.** Reply to a sticker with `\save` or `\save my_tag`. The text is never sent. Without a tag a small popup asks for a name; skip it and you get `untitled1`, `untitled2`, ...
-- **Side panel library.** Click the toolbar icon on a WhatsApp Web tab. Search, rename and delete stickers, or click one to send it to the open chat.
+- **Side panel library.** Click the toolbar icon on a WhatsApp Web tab, or press **Ctrl+Shift+.** (period) (change it under `chrome://extensions/shortcuts` or Firefox's Manage Extension Shortcuts). Search, rename and delete stickers, or click one to send it to the open chat.
 - **Make stickers from images.** Add a PNG, JPG or WebP and cut it to a shape: whole, freehand, square, circle or rectangle, with an optional white outline. The result is a 512x512 WebP under WhatsApp's 100 KB limit.
 - **Import packs.** `.wastickers` and `.zip` packs, animated stickers included, kept exactly as they are.
 - **Matches WhatsApp.** Same colors and font, follows WhatsApp's light or dark mode, with a toggle in the panel.

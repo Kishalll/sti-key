@@ -4,7 +4,10 @@
   "version": "2.0.0",
   "description": "Send and save WhatsApp Web stickers by tag, right from the chat box",
   "icons": {
-    "128": "icon.png"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "permissions": [
     "storage",
@@ -17,7 +20,17 @@
     "extension_pages": "script-src 'self'; object-src 'self'"
   },
   "action": {
-    "default_title": "Open Sti-Key"
+    "default_title": "Open Sti-Key (Ctrl+Shift+.)",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": { "default": "Ctrl+Shift+Period" },
+      "description": "Open the Sti-Key panel"
+    }
   },
   "side_panel": {
     "default_path": "dashboard/index.html"
@@ -25,6 +38,10 @@
   "sidebar_action": {
     "default_panel": "dashboard/index.html",
     "default_title": "Sti-Key",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    },
     "open_at_install": false
   },
   "background": {
