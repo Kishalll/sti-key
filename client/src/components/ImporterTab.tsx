@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
-import { UploadCloud, X, AlertCircle, Image, Square, Circle, RectangleHorizontal, Lasso, ChevronRight } from "lucide-react";
+import { UploadCloud, Download, X, AlertCircle, Image, Square, Circle, RectangleHorizontal, Lasso, ChevronRight } from "lucide-react";
 import { ShapeCropper, type Shape, type CropResult } from "./ShapeCropper";
 import { unzipSync } from "fflate";
-import { addSticker, allStickers, fileHash, isAnimatedWebp, isWebp, searchStickers } from "../stickerDb";
+import { addSticker, allStickers, backupFile, fileHash, isAnimatedWebp, isWebp, searchStickers } from "../stickerDb";
 import { isReadySticker, makeSticker } from "../makeSticker";
 import {
   downloadWhatsAppSticker,
@@ -89,7 +89,7 @@ interface ImporterTabProps {
 }
 
 // Sti-Key backup file: every sticker as base64 WebP (made by scripts/export-library.mjs)
-async function importBackup(file: File): Promise<number> {
+async function importBackup(file: File): Promise<{ added: number; duplicates: number }> {
   let parsed: any;
   try {
     parsed = JSON.parse(await file.text());
@@ -97,11 +97,19 @@ async function importBackup(file: File): Promise<number> {
     throw new Error("That file isn't valid JSON.");
   }
   if (parsed?.app !== "sti-key" || !Array.isArray(parsed.stickers)) throw new Error("That's not a Sti-Key backup file.");
+  const known = new Set(await Promise.all((await allStickers()).map((s) => fileHash(s.blob))));
   let added = 0;
+  let duplicates = 0;
   for (const item of parsed.stickers) {
     if (typeof item?.data !== "string") continue;
     const blob = await (await fetch(`data:image/webp;base64,${item.data}`)).blob();
     if (!(await isWebp(blob))) continue;
+    const hash = await fileHash(blob);
+    if (known.has(hash)) {
+      duplicates++;
+      continue;
+    }
+    known.add(hash);
     await addSticker({
       blob,
       tag: typeof item.tag === "string" ? item.tag : "",
@@ -110,7 +118,7 @@ async function importBackup(file: File): Promise<number> {
     });
     added++;
   }
-  return added;
+  return { added, duplicates };
 }
 
 export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone, onNotify }) => {
@@ -133,6 +141,26 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const [waSource, setWaSource] = useState<StickerSource>("favourites");
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const stopExport = useRef(false);
+  const [backingUp, setBackingUp] = useState(false);
+
+  const downloadBackup = async () => {
+    setBackingUp(true);
+    try {
+      const { blob, count } = await backupFile();
+      if (!count) throw new Error("Your library is empty, there's nothing to back up yet.");
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `sti-key-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      onNotify("success", `Backed up ${count} sticker${count === 1 ? "" : "s"}`);
+    } catch (err: any) {
+      onNotify("error", err.message || "Couldn't make the backup.");
+    } finally {
+      setBackingUp(false);
+    }
+  };
 
   // How many stickers each WhatsApp source has. The open chat and its messages change while this
   // screen is up, so keep asking.
@@ -288,8 +316,10 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     const ext = extOf(file.name);
     try {
       if (ext === "json") {
-        const added = await importBackup(file);
-        onNotify("success", `Imported ${added} sticker${added === 1 ? "" : "s"}`);
+        const { added, duplicates } = await importBackup(file);
+        const parts = [added ? `Imported ${added} sticker${added === 1 ? "" : "s"}` : "Nothing new"];
+        if (duplicates) parts.push(`${duplicates} already in your library`);
+        onNotify("success", parts.join(", "));
         onStickerAdded();
         onDone();
       } else if (ext === "zip" || ext === "wastickers") {
@@ -347,7 +377,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
 
   if (!currentItem) {
     return (
-      <div className="p-3 rise">
+      <div className="p-3 rise flex flex-col h-[calc(100dvh-4rem)] overflow-y-auto">
         <input
           type="file"
           ref={fileInputRef}
@@ -370,12 +400,12 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             if (file) handleFileUpload(file);
           }}
           disabled={isUploading}
-          className={`w-full rounded-xl border-2 border-dashed px-4 py-10 text-center transition-colors ${
+          className={`w-full flex-1 min-h-28 flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-4 text-center transition-colors ${
             dragging ? "border-accent bg-accent-soft" : "border-line hover:bg-panel"
           }`}
         >
-          <UploadCloud className="w-7 h-7 mx-auto text-accent-text" />
-          <p className="mt-3 text-[16px] font-medium">
+          <UploadCloud className="w-7 h-7 text-accent-text flex-none" />
+          <p className="mt-2 text-[16px] font-medium">
             {isUploading ? "Unpacking..." : "Drop a pack or image here"}
           </p>
           <p className="mt-1 text-[13px] text-muted">
@@ -383,7 +413,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           </p>
         </button>
 
-        <fieldset className="mt-5">
+        <fieldset className="mt-4 flex-none">
           <legend className="px-1 text-[13px] text-muted">From packs, import</legend>
           <div className="mt-2 flex gap-1.5">
             {filterOptions.map((opt) => (
@@ -404,7 +434,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           </div>
         </fieldset>
 
-        <section className="mt-6" aria-labelledby="wa-export">
+        <section className="mt-4 flex-none" aria-labelledby="wa-export">
           <h3 id="wa-export" className="px-1 text-[13px] text-muted">
             From WhatsApp
           </h3>
@@ -481,8 +511,26 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           )}
         </section>
 
+        <section className="mt-4 flex-none" aria-labelledby="backup">
+          <h3 id="backup" className="px-1 text-[13px] text-muted">
+            Backup
+          </h3>
+          <button
+            type="button"
+            onClick={downloadBackup}
+            disabled={backingUp}
+            className="mt-2 w-full h-9 rounded-full bg-panel text-[13px] font-medium inline-flex items-center justify-center gap-2 hover:bg-hover disabled:text-disabled"
+          >
+            <Download className="w-4 h-4" />
+            {backingUp ? "Packing your stickers..." : "Back up library (.json)"}
+          </button>
+          <p className="mt-2 px-1 text-[12px] text-muted">
+            Saves every sticker and tag in one file. To restore, drop that file in the box above.
+          </p>
+        </section>
+
         {errorMsg && (
-          <p className="mt-4 flex items-start gap-2 text-[13px] text-danger" role="alert">
+          <p className="mt-4 flex-none flex items-start gap-2 text-[13px] text-danger" role="alert">
             <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
             {errorMsg}
           </p>

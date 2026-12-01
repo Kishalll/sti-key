@@ -22,6 +22,7 @@ Works in Chromium browsers (Chrome, Edge, Brave, 111+) and Firefox (128+), on Wi
 - **Make stickers from images.** Add a PNG, JPG or WebP and cut it to a shape: whole, freehand, square, circle or rectangle, with an optional white outline. The result is a 512x512 WebP under WhatsApp's 100 KB limit.
 - **Import packs.** `.wastickers` and `.zip` packs, animated stickers included, kept exactly as they are.
 - **Bring in your WhatsApp stickers.** Under Add stickers, pull your WhatsApp favourites, recent stickers or every sticker in the open chat into Sti-Key. Import them all at once or tag them one by one; stickers you already have are skipped.
+- **Back up and restore.** Add stickers > Back up library saves every sticker and tag in one `.json` file. Drop that file back in to restore, on any browser; stickers you already have are skipped.
 - **Matches WhatsApp.** Same colors and font, follows WhatsApp's light or dark mode, with a toggle in the panel.
 
 ## Install

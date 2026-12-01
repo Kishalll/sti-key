@@ -117,3 +117,19 @@ export async function fileHash(blob: Blob): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
   return btoa(String.fromCharCode(...digest));
 }
+
+function toBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+// Every sticker and tag in one JSON file, the format "Add stickers" imports
+export async function backupFile(): Promise<{ blob: Blob; count: number }> {
+  const all = (await allStickers()).sort((a, b) => a.createdAt - b.createdAt);
+  const stickers = await Promise.all(
+    all.map(async (s) => ({ tag: s.tag, createdAt: s.createdAt, data: toBase64(new Uint8Array(await s.blob.arrayBuffer())) }))
+  );
+  const json = JSON.stringify({ app: "sti-key", version: 1, exportedAt: new Date().toISOString(), stickers });
+  return { blob: new Blob([json], { type: "application/json" }), count: stickers.length };
+}
