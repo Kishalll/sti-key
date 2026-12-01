@@ -29,6 +29,15 @@
     return str.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   }
 
+  // Runtime messages are JSON, so sticker files travel as data URLs
+  function bytesToDataUrl(bytes) {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.readAsDataURL(new Blob([bytes], { type: "image/webp" }));
+    });
+  }
+
   // Ask page.js (running in WhatsApp's own page) for the exact chat, reply, or to send
   // Sends and downloads wait for WhatsApp's own result. Only the quick context lookup has a
   // time limit, so a missing page.js (tab opened before the extension loaded) shows up fast
@@ -119,11 +128,7 @@
     showStatus("Saving...");
     (async () => {
       const { bytes } = await bridge("download-quoted", { quotedId: ctx.quoted.id });
-      const dataUrl = await new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.readAsDataURL(new Blob([bytes], { type: "image/webp" }));
-      });
+      const dataUrl = await bytesToDataUrl(bytes);
       const res = await extensionApi.runtime.sendMessage({ type: "SAVE_STICKER", dataUrl, tag: tag || undefined });
       if (!res?.success) throw new Error(res?.error || "the extension didn't answer");
       showStatus(`Saved as \\${res.tag}`, { hideAfter: 1800 });
@@ -419,11 +424,28 @@
     { capture: true, signal }
   );
 
+  const EXPORT_OPS = new Set(["sticker-sources", "list-stickers", "export-sticker"]);
+
   // Side panel clicks land here and go through the same path as a typed tag
   extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message.type !== "PANEL_SEND") return;
-    sendSticker(message.sticker).then(sendResponse);
-    return true;
+    if (message.type === "PANEL_SEND") {
+      sendSticker(message.sticker).then(sendResponse);
+      return true;
+    }
+    // Export from WhatsApp: the panel drives it, page.js does the WhatsApp side
+    if (message.type === "PANEL_EXPORT" && EXPORT_OPS.has(message.op)) {
+      (async () => {
+        const data = await bridge(message.op, message.args);
+        if (data?.bytes) {
+          data.dataUrl = await bytesToDataUrl(data.bytes);
+          delete data.bytes;
+        }
+        return { ok: true, data };
+      })()
+        .catch((err) => ({ ok: false, error: err.message }))
+        .then(sendResponse);
+      return true;
+    }
   });
 
   // Pre-send capture-phase keyboard interception

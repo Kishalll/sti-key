@@ -110,3 +110,10 @@ export async function isWebp(blob: Blob): Promise<boolean> {
   const head = new TextDecoder("latin1").decode(new Uint8Array(await blob.slice(0, 12).arrayBuffer()));
   return head.startsWith("RIFF") && head.slice(8, 12) === "WEBP";
 }
+
+// Same format as WhatsApp's own filehash (base64 SHA-256 of the file), so an export can skip
+// stickers you already have before downloading them
+export async function fileHash(blob: Blob): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()));
+  return btoa(String.fromCharCode(...digest));
+}

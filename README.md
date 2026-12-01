@@ -21,6 +21,7 @@ Works in Chromium browsers (Chrome, Edge, Brave, 111+) and Firefox (128+), on Wi
 - **Side panel library.** Click the toolbar icon on a WhatsApp Web tab, or press **Ctrl+Shift+.** (period) (change it under `chrome://extensions/shortcuts` or Firefox's Manage Extension Shortcuts). Search, rename and delete stickers, or click one to send it to the open chat.
 - **Make stickers from images.** Add a PNG, JPG or WebP and cut it to a shape: whole, freehand, square, circle or rectangle, with an optional white outline. The result is a 512x512 WebP under WhatsApp's 100 KB limit.
 - **Import packs.** `.wastickers` and `.zip` packs, animated stickers included, kept exactly as they are.
+- **Bring in your WhatsApp stickers.** Under Add stickers, pull your WhatsApp favourites, recent stickers or every sticker in the open chat into Sti-Key. Import them all at once or tag them one by one; stickers you already have are skipped.
 - **Matches WhatsApp.** Same colors and font, follows WhatsApp's light or dark mode, with a toggle in the panel.
 
 ## Install

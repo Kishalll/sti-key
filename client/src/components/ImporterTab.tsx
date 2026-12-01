@@ -2,8 +2,20 @@ import React, { useState, useEffect, useRef } from "react";
 import { UploadCloud, X, AlertCircle, Image, Square, Circle, RectangleHorizontal, Lasso, ChevronRight } from "lucide-react";
 import { ShapeCropper, type Shape, type CropResult } from "./ShapeCropper";
 import { unzipSync } from "fflate";
-import { addSticker, isAnimatedWebp, isWebp, searchStickers } from "../stickerDb";
-import { makeSticker } from "../makeSticker";
+import { addSticker, allStickers, fileHash, isAnimatedWebp, isWebp, searchStickers } from "../stickerDb";
+import { isReadySticker, makeSticker } from "../makeSticker";
+import {
+  downloadWhatsAppSticker,
+  listWhatsAppStickers,
+  stickerSourceCounts,
+  type StickerSource,
+} from "../sendToChat";
+
+const waSources: { value: StickerSource; label: string }[] = [
+  { value: "favourites", label: "Favourites" },
+  { value: "recent", label: "Recent" },
+  { value: "chat", label: "This chat" },
+];
 
 type FilterMode = "stickers_only" | "media_only" | "both";
 
@@ -116,6 +128,108 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const [dragging, setDragging] = useState(false);
   const [similarStickers, setSimilarStickers] = useState<{ id: string; tag: string; url: string }[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [waCounts, setWaCounts] = useState<Record<StickerSource, number> | null>(null);
+  const [waError, setWaError] = useState<string | null>(null);
+  const [waSource, setWaSource] = useState<StickerSource>("favourites");
+  const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
+  const stopExport = useRef(false);
+
+  // How many stickers each WhatsApp source has. The open chat and its messages change while this
+  // screen is up, so keep asking.
+  // shortcut: polls every 2 s, switch to change events from page.js if this ever shows up as load
+  const onDropScreen = !stagedQueue.length && !exporting;
+  useEffect(() => {
+    if (!onDropScreen) return;
+    let first = true;
+    const refresh = () =>
+      stickerSourceCounts()
+        .then((counts) => {
+          setWaCounts(counts);
+          setWaError(null);
+          // Start on a source that has stickers, and leave one that just emptied (another chat opened)
+          setWaSource((current) =>
+            counts[current] > 0 ? current : (waSources.find((src) => counts[src.value] > 0)?.value ?? current)
+          );
+          first = false;
+        })
+        .catch((err) => first && setWaError(err.message));
+    refresh();
+    const timer = setInterval(refresh, 2000);
+    return () => clearInterval(timer);
+  }, [onDropScreen]);
+
+  // Pulls stickers out of WhatsApp Web, skipping ones already in the library (WhatsApp's file
+  // hash matches ours, so most duplicates are skipped before they're even downloaded)
+  const runExport = async (mode: "all" | "review") => {
+    stopExport.current = false;
+    setErrorMsg(null);
+    setExporting({ done: 0, total: 0 });
+    try {
+      const { hashes, missing } = await listWhatsAppStickers(waSource);
+      const known = new Set(await Promise.all((await allStickers()).map((s) => fileHash(s.blob))));
+      const queue: QueueItem[] = [];
+      let added = 0;
+      let duplicates = 0;
+      let failed = missing;
+      for (let i = 0; i < hashes.length && !stopExport.current; i++) {
+        setExporting({ done: i, total: hashes.length });
+        if (known.has(hashes[i])) {
+          duplicates++;
+          continue;
+        }
+        let blob: Blob;
+        try {
+          blob = await downloadWhatsAppSticker(hashes[i]);
+        } catch {
+          failed++;
+          continue;
+        }
+        const hash = await fileHash(blob);
+        if (!(await isWebp(blob))) {
+          failed++;
+          continue;
+        }
+        if (known.has(hash)) {
+          duplicates++;
+          continue;
+        }
+        known.add(hash);
+        const isAnimated = await isAnimatedWebp(blob);
+        if (mode === "all") {
+          await addSticker({ blob, isAnimated });
+          added++;
+        } else {
+          queue.push({ id: crypto.randomUUID(), name: `WhatsApp sticker ${i + 1}`, blob, isAnimated, suggestedTag: "" });
+        }
+      }
+      const newCount = mode === "all" ? added : queue.length;
+      const summary = [
+        newCount === 0
+          ? "Nothing new"
+          : mode === "all"
+            ? `Imported ${added}`
+            : `${queue.length} ready to tag`,
+        duplicates && `${duplicates} already in your library`,
+        failed && `${failed} couldn't be downloaded`,
+        stopExport.current && "stopped early",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      onNotify("success", summary);
+      if (mode === "all" && added) {
+        onStickerAdded();
+        onDone();
+      } else if (queue.length) {
+        setFromPack(true);
+        setStagedQueue(queue);
+        setCurrentIndex(0);
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || "Couldn't get stickers from WhatsApp.");
+    } finally {
+      setExporting(null);
+    }
+  };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
@@ -211,7 +325,9 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     setIsUploading(true);
     setErrorMsg(null);
     try {
-      const blob = currentItem.isAnimated
+      const keepAsIs =
+        currentItem.isAnimated || (shape === "whole" && !outline && (await isReadySticker(currentItem.blob)));
+      const blob = keepAsIs
         ? currentItem.blob
         : await makeSticker(currentItem.blob, { shape, area: cropResult.area, points: cropResult.points, outline });
       await addSticker({ blob, tag: currentTag, isAnimated: currentItem.isAnimated });
@@ -287,6 +403,83 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             ))}
           </div>
         </fieldset>
+
+        <section className="mt-6" aria-labelledby="wa-export">
+          <h3 id="wa-export" className="px-1 text-[13px] text-muted">
+            From WhatsApp
+          </h3>
+          {waError ? (
+            <p className="mt-2 px-1 text-[13px] text-muted">{waError}</p>
+          ) : (
+            <>
+              <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="WhatsApp sticker source">
+                {waSources.map((src) => {
+                  const count = waCounts?.[src.value];
+                  return (
+                    <button
+                      key={src.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={waSource === src.value}
+                      disabled={!count || Boolean(exporting)}
+                      onClick={() => setWaSource(src.value)}
+                      className={`h-8 px-3 rounded-full text-[13px] transition-colors disabled:opacity-40 ${
+                        waSource === src.value
+                          ? "bg-accent-soft text-accent-soft-fg font-medium"
+                          : "bg-panel text-muted hover:text-fg"
+                      }`}
+                    >
+                      {src.label} <span className="tabular-nums">{count ?? "…"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {exporting ? (
+                <div className="mt-3 flex items-center gap-3 px-1">
+                  <div className="flex-1 h-1.5 rounded-full bg-panel overflow-hidden" role="progressbar" aria-valuenow={exporting.done} aria-valuemax={exporting.total}>
+                    <div
+                      className="h-full bg-accent transition-[width]"
+                      style={{ width: exporting.total ? `${(exporting.done / exporting.total) * 100}%` : "0%" }}
+                    />
+                  </div>
+                  <span className="text-[13px] text-muted tabular-nums">
+                    {exporting.total ? `${exporting.done} of ${exporting.total}` : "Finding stickers..."}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => (stopExport.current = true)}
+                    className="h-8 px-3 rounded-full text-[13px] text-accent-text font-medium hover:bg-panel"
+                  >
+                    Stop
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-3 flex gap-2">
+                  <button
+                    type="button"
+                    disabled={!waCounts?.[waSource]}
+                    onClick={() => runExport("all")}
+                    className="flex-1 h-9 rounded-full bg-accent text-accent-fg text-[13px] font-medium hover:brightness-110 disabled:bg-hover disabled:text-disabled"
+                  >
+                    Import all
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!waCounts?.[waSource]}
+                    onClick={() => runExport("review")}
+                    className="flex-1 h-9 rounded-full bg-panel text-[13px] font-medium hover:bg-hover disabled:text-disabled"
+                  >
+                    Review one by one
+                  </button>
+                </div>
+              )}
+              <p className="mt-2 px-1 text-[12px] text-muted">
+                "Import all" names them untitled1, untitled2... Stickers you already have are skipped.
+              </p>
+            </>
+          )}
+        </section>
 
         {errorMsg && (
           <p className="mt-4 flex items-start gap-2 text-[13px] text-danger" role="alert">

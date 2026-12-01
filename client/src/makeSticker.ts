@@ -81,3 +81,12 @@ export async function makeSticker(file: Blob, opts: StickerShapeOptions): Promis
   }
   throw new Error("Couldn't get this image under WhatsApp's 100 KB sticker limit.");
 }
+
+// A WebP that already meets WhatsApp's rules is kept byte for byte instead of re-encoded
+export async function isReadySticker(blob: Blob): Promise<boolean> {
+  if (blob.type !== "image/webp" || blob.size > MAX_BYTES) return false;
+  const image = await createImageBitmap(blob);
+  const ready = image.width === CANVAS && image.height === CANVAS;
+  image.close();
+  return ready;
+}
