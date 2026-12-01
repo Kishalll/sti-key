@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Sti-Key WhatsApp Sticker Companion",
-  "version": "1.0.0",
-  "description": "In-chat floating sticker picker and direct sticker sender for WhatsApp Web",
+  "version": "2.0.0",
+  "description": "Send and save WhatsApp Web stickers by tag, right from the chat box",
   "icons": {
     "128": "icon.png"
   },
@@ -11,8 +11,6 @@
     "sidePanel"
   ],
   "host_permissions": [
-    "http://localhost:3001/*",
-    "http://127.0.0.1:3001/*",
     "https://web.whatsapp.com/*"
   ],
   "content_security_policy": {

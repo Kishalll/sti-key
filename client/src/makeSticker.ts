@@ -1,5 +1,5 @@
 // Turns a still image into a WhatsApp sticker in the browser: 512x512 WebP, under 100 KB,
-// cut to the chosen shape with an optional white outline. Same layout as the old server.
+// cut to the chosen shape with an optional white outline.
 import type { Shape } from "./components/ShapeCropper";
 
 const CANVAS = 512;

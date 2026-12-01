@@ -1,5 +1,5 @@
 // The sticker library, kept in the extension's own IndexedDB. Used by the side panel and the
-// background script (same extension origin, same database). Tag rules match the old server.
+// background script (same extension origin, same database).
 
 export interface Sticker {
   id: string;

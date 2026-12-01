@@ -14,3 +14,4 @@ storage/*.db-shm
 extension/dashboard/
 sti-key-backup.json
 sti-key-test-stickers.json
+test-pack.wastickers

@@ -76,7 +76,7 @@ interface ImporterTabProps {
   onNotify: (status: "success" | "error", message: string) => void;
 }
 
-// One-time move from the old server: a JSON file with every sticker as base64 WebP
+// Sti-Key backup file: every sticker as base64 WebP (made by scripts/export-library.mjs)
 async function importBackup(file: File): Promise<number> {
   let parsed: any;
   try {
