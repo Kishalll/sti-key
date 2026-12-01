@@ -1,14 +1,19 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Search, Film, Pencil, Trash2, X, Check, ChevronDown } from "lucide-react";
-import { deleteSticker, renameSticker, searchStickers, stats as libraryStats, type Sticker } from "../stickerDb";
+import { allStickers, deleteSticker, renameSticker, searchStickers, type Sticker } from "../stickerDb";
+import { LOGO } from "../logo";
 import { sendToOpenChat } from "../sendToChat";
 
 interface LibraryTabProps {
   version: number;
   onNotify: (status: "success" | "error", message: string) => void;
+  onAdd: () => void;
 }
 
-export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => {
+const ext = (globalThis as any).browser ?? (globalThis as any).chrome;
+const KEY_NAMES: Record<string, string> = { Period: ".", Comma: ",", Space: "Space" };
+
+export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify, onAdd }) => {
   const [stickers, setStickers] = useState<Sticker[]>([]);
   const [stats, setStats] = useState({ totalStickers: 0, uniqueTags: 0 });
   const [search, setSearch] = useState("");
@@ -18,6 +23,17 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => 
   const [editingTag, setEditingTag] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [moreBelow, setMoreBelow] = useState(false);
+  const [tagCounts, setTagCounts] = useState<[string, number][]>([]);
+  const [showTags, setShowTags] = useState(false);
+  const [shortcut, setShortcut] = useState<string[]>([]);
+
+  // Show the shortcut the browser actually has, so the hint stays right after a rebind
+  useEffect(() => {
+    ext?.commands?.getAll?.().then((cmds: { name: string; shortcut?: string }[]) => {
+      const keys = cmds.find((c) => c.name === "_execute_action")?.shortcut;
+      if (keys) setShortcut(keys.split("+").map((k) => KEY_NAMES[k] ?? k));
+    });
+  }, []);
   // A press that only closes an open rename or delete confirm must not also send
   const cancelOnly = useRef(false);
 
@@ -46,7 +62,10 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => 
   const fetchStickers = async (query = "") => {
     try {
       setStickers(await searchStickers(query));
-      setStats(await libraryStats());
+      const counts = new Map<string, number>();
+      for (const s of await allStickers()) counts.set(s.tag, (counts.get(s.tag) ?? 0) + 1);
+      setTagCounts([...counts].sort((a, b) => a[0].localeCompare(b[0])));
+      setStats({ totalStickers: [...counts.values()].reduce((a, b) => a + b, 0), uniqueTags: counts.size });
     } catch (err: any) {
       onNotify("error", `Couldn't read your library: ${err.message}`);
     } finally {
@@ -94,8 +113,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => 
     }
     try {
       await deleteSticker(id);
-      setStickers((prev) => prev.filter((s) => s.id !== id));
-      setStats(await libraryStats());
+      fetchStickers(search);
     } catch (err: any) {
       onNotify("error", `Couldn't delete: ${err.message}`);
     } finally {
@@ -127,25 +145,76 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => 
             </button>
           )}
         </div>
-        {loaded && (
-          <p className="mt-2 px-1 text-[13px] text-muted tabular-nums">
-            {search
-              ? `${stickers.length} match${stickers.length === 1 ? "" : "es"}`
-              : `${stats.totalStickers} stickers, ${stats.uniqueTags} tags`}
-          </p>
+        {loaded && stats.totalStickers > 0 && (
+          <>
+            <button
+              type="button"
+              onClick={() => setShowTags(!showTags)}
+              aria-expanded={showTags}
+              className="mt-2 w-full flex items-center gap-3 rounded-xl bg-panel pl-2.5 pr-3 py-2 text-left hover:bg-hover transition-colors"
+            >
+              <img src={LOGO} alt="" className="w-9 h-9 flex-none" />
+              <span className="flex-1 min-w-0">
+                <span className="block text-[14px] tabular-nums truncate">
+                  {search
+                    ? `${stickers.length} match${stickers.length === 1 ? "" : "es"} for \\${search}`
+                    : `${stats.totalStickers} stickers · ${stats.uniqueTags} tags`}
+                </span>
+                <span className="flex items-center gap-1 text-[12px] text-muted">
+                  {showTags ? "Hide tags" : "See all tags"}
+                  {shortcut.length > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span> open with
+                      {shortcut.map((k) => (
+                        <kbd key={k} className="px-1 rounded border border-line text-[11px] font-sans leading-4">
+                          {k}
+                        </kbd>
+                      ))}
+                    </>
+                  )}
+                </span>
+              </span>
+              <ChevronDown className={`w-4 h-4 text-muted transition-transform ${showTags ? "rotate-180" : ""}`} />
+            </button>
+            {showTags && (
+              <div className="mt-2 flex flex-wrap gap-1.5 max-h-44 overflow-y-auto rise" aria-label="All tags">
+                {tagCounts.map(([tag, count]) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      setSearch(tag);
+                      setShowTags(false);
+                    }}
+                    className="h-7 px-2.5 rounded-full bg-panel text-[13px] hover:bg-accent-soft hover:text-accent-soft-fg transition-colors"
+                  >
+                    \{tag} <span className="text-muted tabular-nums">{count}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
 
       {loaded && stickers.length === 0 ? (
-        <div className="px-6 pt-16 text-center">
-          <p className="text-[16px] font-medium">
+        <div className="px-6 pt-12 flex flex-col items-center text-center rise">
+          <img src={LOGO} alt="" className="w-24 h-24 -rotate-6" />
+          <p className="mt-4 text-[16px] font-medium">
             {search ? `Nothing tagged "${search}"` : "No stickers yet"}
           </p>
           <p className="mt-1 text-[13px] text-muted">
             {search
               ? "Try a shorter tag, matches include prefixes and substrings."
-              : "Add some with the Add stickers button, or reply \save to a sticker in any chat."}
+              : "Add a pack or an image, or reply \\save to a sticker in any chat."}
           </p>
+          <button
+            type="button"
+            onClick={onAdd}
+            className="mt-4 h-9 px-4 rounded-full bg-accent text-accent-fg text-[14px] font-medium hover:brightness-110"
+          >
+            Add stickers
+          </button>
         </div>
       ) : (
         <ul className="px-2 grid grid-cols-[repeat(auto-fill,minmax(92px,1fr))] gap-1">
@@ -263,14 +332,18 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => 
         </ul>
       )}
 
+      {/* The mascot peeks up from the corner while there's more grid below, and scrolls on click */}
       {moreBelow && (
         <button
           type="button"
           onClick={() => scrollBy({ top: innerHeight * 0.75, behavior: "smooth" })}
           aria-label="Show more stickers"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 grid place-items-center w-10 h-10 rounded-full bg-raised text-muted shadow-[0_1px_3px_rgba(var(--shadow),0.3),0_2px_8px_rgba(var(--shadow),0.15)] hover:text-fg rise"
+          className="group fixed right-3 bottom-0 z-20 flex items-end gap-1 translate-y-3 hover:translate-y-0 focus-visible:translate-y-0 transition-transform duration-200 motion-reduce:transition-none rise"
         >
-          <ChevronDown className="w-5 h-5" />
+          <span className="mb-10 whitespace-nowrap rounded-xl rounded-br-sm bg-raised px-2.5 py-1 text-[12px] text-fg shadow-[0_1px_4px_rgba(var(--shadow),0.3)]">
+            More below
+          </span>
+          <img src={LOGO} alt="" className="w-14 h-14 -rotate-12 group-hover:rotate-0 transition-transform duration-200 motion-reduce:transition-none" />
         </button>
       )}
     </div>

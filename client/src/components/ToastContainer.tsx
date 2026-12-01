@@ -1,6 +1,7 @@
 import React from "react";
 import { X } from "lucide-react";
 import { ToastMessage } from "../types";
+import { LOGO } from "../logo";
 
 interface ToastContainerProps {
   toasts: ToastMessage[];
@@ -18,6 +19,7 @@ export const ToastContainer: React.FC<ToastContainerProps> = ({ toasts, onDismis
           role={toast.status === "error" ? "alert" : "status"}
           className="pointer-events-auto flex items-center gap-2 rounded-lg bg-inverse text-inverse-fg pl-4 pr-1.5 py-1.5 text-[14px] shadow-[0_4px_12px_rgba(var(--shadow),0.25)] rise"
         >
+          {toast.status === "success" && <img src={LOGO} alt="" className="w-6 h-6 -ml-1" />}
           <span className="flex-1 py-1">{toast.message}</span>
           <button
             type="button"

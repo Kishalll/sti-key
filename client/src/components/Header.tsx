@@ -1,5 +1,6 @@
 import React from "react";
 import { ArrowLeft, Moon, Sticker, Sun } from "lucide-react";
+import { LOGO } from "../logo";
 
 export type View = "library" | "import";
 
@@ -21,14 +22,19 @@ export const Header: React.FC<HeaderProps> = ({ view, onViewChange, theme, onTog
   return (
     <header className="sticky top-0 z-30 h-16 px-3 flex items-center gap-2 bg-panel">
       {view === "library" ? (
-        <button
-          type="button"
-          onClick={() => onViewChange("import")}
-          className="flex items-center gap-2 h-10 pl-3 pr-4 rounded-full bg-accent-soft text-accent-soft-fg text-[14px] font-medium hover:brightness-95 active:scale-[0.98] transition"
-        >
-          <Sticker className="w-5 h-5" />
-          Add stickers
-        </button>
+        <>
+          <img src={LOGO} alt="" className="w-8 h-8 -ml-0.5" />
+          <span className="text-[17px] font-bold tracking-[-0.01em]">Sti-Key</span>
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={() => onViewChange("import")}
+            className="flex items-center gap-1.5 h-9 pl-2.5 pr-3.5 rounded-full bg-accent-soft text-accent-soft-fg text-[14px] font-medium hover:brightness-95 active:scale-[0.98] transition"
+          >
+            <Sticker className="w-[18px] h-[18px]" />
+            Add
+          </button>
+        </>
       ) : (
         <>
           <button
@@ -40,10 +46,9 @@ export const Header: React.FC<HeaderProps> = ({ view, onViewChange, theme, onTog
             <ArrowLeft className="w-5 h-5" />
           </button>
           <h1 className="text-[16px] font-medium">{titles[view]}</h1>
+          <div className="flex-1" />
         </>
       )}
-
-      <div className="flex-1" />
 
       <button
         type="button"

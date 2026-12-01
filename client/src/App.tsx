@@ -39,7 +39,9 @@ export function App() {
       <Header view={view} onViewChange={setView} theme={theme} onToggleTheme={toggleTheme} />
 
       <main className="flex-1">
-        {view === "library" && <LibraryTab version={libraryVersion} onNotify={notify} />}
+        {view === "library" && (
+          <LibraryTab version={libraryVersion} onNotify={notify} onAdd={() => setView("import")} />
+        )}
         {view === "import" && (
           <ImporterTab
             onStickerAdded={() => setLibraryVersion((v) => v + 1)}
