@@ -1,5 +1,14 @@
 # Sti-Key
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178C6.svg?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React_19-20232A.svg?logo=react&logoColor=61DAFB)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite_6-646CFF.svg?logo=vite&logoColor=white)](https://vite.dev/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4.svg?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Manifest V3](https://img.shields.io/badge/Manifest-V3-1B8755.svg)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
+[![Chrome 111+](https://img.shields.io/badge/Chrome-111%2B-4285F4.svg?logo=googlechrome&logoColor=white)](https://www.google.com/chrome/)
+[![Firefox 128+](https://img.shields.io/badge/Firefox-128%2B-FF7139.svg?logo=firefoxbrowser&logoColor=white)](https://www.mozilla.org/firefox/)
+
 A browser extension that makes WhatsApp Web stickers quick to use. Give your stickers short tags, then type `\tag` in any chat to send one. It runs entirely in your browser: no server, no account, nothing to keep running.
 
 Works in Chromium browsers (Chrome, Edge, Brave, 111+) and Firefox (128+), on Windows, macOS and Linux.
@@ -75,3 +84,9 @@ Automating WhatsApp Web like this is not officially supported by WhatsApp. Use i
 - Animated stickers can't be reshaped, they're stored as they are.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the pieces fit together.
+
+## License
+
+Copyright (C) 2026 Kishal
+
+Sti-Key is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
