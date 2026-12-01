@@ -294,8 +294,12 @@
     return range.toString();
   }
 
+  // WhatsApp's buttons react to the whole press sequence, a bare click() is ignored
   function closeReplyPreviewIfOpen() {
-    document.querySelector("#main footer button[aria-label='Cancel']")?.click();
+    const cancel = document.querySelector("#main footer button[aria-label='Cancel']");
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      cancel?.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+    }
   }
 
   function searchStickers(query) {

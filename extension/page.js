@@ -36,7 +36,8 @@
     const q = chat.composeQuotedMsg;
     return {
       chatId: chat.id._serialized,
-      quoted: q ? { id: q.id._serialized, keyId: q.id.id, type: q.type } : null,
+      // Message keys have no _serialized like chat ids do, String() gives "fromMe_chat_id_..."
+      quoted: q ? { id: String(q.id), keyId: q.id.id, type: q.type } : null,
     };
   }
 
@@ -45,7 +46,7 @@
     const chat = activeChat();
     if (!chat || chat.id._serialized !== chatId) throw new Error("You switched chats, so nothing was sent.");
     const quoted = chat.composeQuotedMsg || null;
-    if ((quoted ? quoted.id._serialized : null) !== (quotedId || null)) {
+    if ((quoted ? String(quoted.id) : null) !== (quotedId || null)) {
       throw new Error("The reply changed, so nothing was sent. Try again.");
     }
 
@@ -65,7 +66,7 @@
   // \save: the sticker you're replying to, straight from WhatsApp's own media download
   async function downloadQuoted({ quotedId }) {
     const quoted = activeChat()?.composeQuotedMsg;
-    if (!quoted || quoted.id._serialized !== quotedId) throw new Error("The reply changed. Try again.");
+    if (!quoted || String(quoted.id) !== quotedId) throw new Error("The reply changed. Try again.");
     if (quoted.type !== "sticker") throw new Error("That's not a sticker. Reply to a sticker to save it.");
     // It expects a performance logger, this one ignores every call
     const noop = new Proxy(function () {}, { get: () => noop, apply: () => noop });

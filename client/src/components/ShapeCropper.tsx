@@ -11,38 +11,29 @@ export interface CropResult {
 
 interface ShapeCropperProps {
   src: string;
-  isVideo: boolean;
   shape: Shape;
   rectAspect: number;
   onChange: (result: CropResult) => void;
 }
 
-const videoProps = { muted: true, autoPlay: true, loop: true, playsInline: true };
-
-export const ShapeCropper: React.FC<ShapeCropperProps> = ({ src, isVideo, shape, rectAspect, onChange }) => {
+export const ShapeCropper: React.FC<ShapeCropperProps> = ({ src, shape, rectAspect, onChange }) => {
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
 
   if (shape === "whole") {
     return (
       <div className="h-full rounded-xl bg-panel flex items-center justify-center p-4">
-        {isVideo ? (
-          <video src={src} {...videoProps} className="max-w-full max-h-full object-contain" />
-        ) : (
-          <img src={src} alt="Sticker preview" className="max-w-full max-h-full object-contain" />
-        )}
+        <img src={src} alt="Sticker preview" className="max-w-full max-h-full object-contain" />
       </div>
     );
   }
 
-  if (shape === "free") return <FreehandCropper src={src} isVideo={isVideo} onChange={onChange} />;
+  if (shape === "free") return <FreehandCropper src={src} onChange={onChange} />;
 
   return (
     <div className="relative h-full rounded-xl bg-panel overflow-hidden">
       <Cropper
-        image={isVideo ? undefined : src}
-        video={isVideo ? src : undefined}
-        mediaProps={isVideo ? videoProps : {}}
+        image={src}
         crop={crop}
         zoom={zoom}
         aspect={shape === "rect" ? rectAspect : 1}
@@ -57,11 +48,7 @@ export const ShapeCropper: React.FC<ShapeCropperProps> = ({ src, isVideo, shape,
 };
 
 // Draw a lasso around the part to keep. Releasing the pointer closes the shape
-const FreehandCropper: React.FC<{ src: string; isVideo: boolean; onChange: (r: CropResult) => void }> = ({
-  src,
-  isVideo,
-  onChange,
-}) => {
+const FreehandCropper: React.FC<{ src: string; onChange: (r: CropResult) => void }> = ({ src, onChange }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
   const [path, setPath] = useState<[number, number][]>([]);
@@ -134,23 +121,13 @@ const FreehandCropper: React.FC<{ src: string; isVideo: boolean; onChange: (r: C
         finish(path);
       }}
     >
-      {isVideo ? (
-        <video
-          src={src}
-          muted
-          playsInline
-          onLoadedMetadata={(e) => setNatural({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
-          className="w-full h-full object-contain pointer-events-none"
-        />
-      ) : (
-        <img
-          src={src}
-          alt="Sticker preview"
-          draggable={false}
-          onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-          className="w-full h-full object-contain pointer-events-none"
-        />
-      )}
+      <img
+        src={src}
+        alt="Sticker preview"
+        draggable={false}
+        onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+        className="w-full h-full object-contain pointer-events-none"
+      />
 
       <svg className="absolute inset-0 w-full h-full pointer-events-none">
         {path.length > 2 && !drawing && (

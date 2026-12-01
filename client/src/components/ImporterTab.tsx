@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import { UploadCloud, X, AlertCircle, Image, Square, Circle, RectangleHorizontal, Lasso, ChevronRight } from "lucide-react";
 import { ShapeCropper, type Shape, type CropResult } from "./ShapeCropper";
-import { StagedItem } from "../types";
-import { SERVER } from "../config";
+import { unzipSync } from "fflate";
 import { addSticker, isAnimatedWebp, isWebp, searchStickers } from "../stickerDb";
+import { makeSticker } from "../makeSticker";
 
 type FilterMode = "stickers_only" | "media_only" | "both";
 
@@ -24,9 +24,51 @@ const rectPresets = [
 
 const filterOptions: { value: FilterMode; label: string }[] = [
   { value: "stickers_only", label: "Stickers" },
-  { value: "media_only", label: "Images & video" },
+  { value: "media_only", label: "Images" },
   { value: "both", label: "Both" },
 ];
+
+// One file waiting for its tag: a single pick or one entry of an unpacked pack
+interface QueueItem {
+  id: string;
+  name: string;
+  blob: Blob;
+  isAnimated: boolean;
+  suggestedTag: string;
+}
+
+const IMAGE_TYPES: Record<string, string> = { webp: "image/webp", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
+const extOf = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
+
+// Pack files named like WhatsApp exports ("STK-20240101-WA0001") make useless tags
+function suggestTag(name: string): string {
+  const base = name.replace(/^.*\//, "").replace(/\.[^.]+$/, "");
+  if (/^(?:STK|IMG|VID)-\d{8}-WA\d+/i.test(base)) return "";
+  return base.toLowerCase().replace(/[^a-z0-9_-]/g, "_").replace(/^_+|_+$/g, "");
+}
+
+async function toQueueItem(name: string, blob: Blob, suggestedTag: string): Promise<QueueItem> {
+  return { id: crypto.randomUUID(), name, blob, suggestedTag, isAnimated: (await isWebp(blob)) && (await isAnimatedWebp(blob)) };
+}
+
+// .zip / .wastickers are plain zip files: WebP stickers (already WhatsApp-ready) plus tray icons
+async function unpackPack(file: File, mode: FilterMode): Promise<QueueItem[]> {
+  let entries: Record<string, Uint8Array>;
+  try {
+    entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  } catch {
+    throw new Error("Couldn't unpack that file, it isn't a valid zip.");
+  }
+  const wanted = (ext: string) =>
+    mode === "stickers_only" ? ext === "webp" : mode === "media_only" ? ext !== "webp" && ext in IMAGE_TYPES : ext in IMAGE_TYPES;
+  const items: QueueItem[] = [];
+  for (const [path, data] of Object.entries(entries)) {
+    const ext = extOf(path);
+    if (path.endsWith("/") || path.includes("__MACOSX") || path.endsWith(".DS_Store") || !wanted(ext)) continue;
+    items.push(await toQueueItem(path.split("/").pop()!, new Blob([data as Uint8Array<ArrayBuffer>], { type: IMAGE_TYPES[ext] }), suggestTag(path)));
+  }
+  return items;
+}
 
 interface ImporterTabProps {
   onStickerAdded: () => void;
@@ -61,7 +103,9 @@ async function importBackup(file: File): Promise<number> {
 
 export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone, onNotify }) => {
   const [filterMode, setFilterMode] = useState<FilterMode>("stickers_only");
-  const [stagedQueue, setStagedQueue] = useState<StagedItem[]>([]);
+  const [stagedQueue, setStagedQueue] = useState<QueueItem[]>([]);
+  const [fromPack, setFromPack] = useState(false);
+  const [previewSrc, setPreviewSrc] = useState("");
   const [currentIndex, setCurrentIndex] = useState(0);
   const [currentTag, setCurrentTag] = useState("");
   const [shape, setShape] = useState<Shape>("whole");
@@ -72,8 +116,6 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const [dragging, setDragging] = useState(false);
   const [similarStickers, setSimilarStickers] = useState<{ id: string; tag: string; url: string }[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  // A single picked file is tagged before it's uploaded, previewed from a local URL
-  const [single, setSingle] = useState<{ file: File; url: string; isVideo: boolean } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const tagInputRef = useRef<HTMLInputElement>(null);
@@ -94,16 +136,19 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const currentItem = stagedQueue[currentIndex];
 
   useEffect(() => {
-    if (currentItem || single) {
-      setCurrentTag(single ? "" : currentItem.suggestedTag || "");
-      tagInputRef.current?.focus();
-      tagInputRef.current?.select();
+    if (!currentItem) return;
+    setCurrentTag(currentItem.suggestedTag);
+    // Animated stickers are kept exactly as they are, the browser can't reshape their frames
+    if (currentItem.isAnimated) {
+      setShape("whole");
+      setOutline(false);
     }
-  }, [currentIndex, stagedQueue, single]);
-
-  useEffect(() => {
-    if (single) return () => URL.revokeObjectURL(single.url);
-  }, [single]);
+    tagInputRef.current?.focus();
+    tagInputRef.current?.select();
+    const url = URL.createObjectURL(currentItem.blob);
+    setPreviewSrc(url);
+    return () => URL.revokeObjectURL(url);
+  }, [currentItem?.id]);
 
   useEffect(() => {
     if (!currentTag.trim()) {
@@ -126,37 +171,28 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const handleFileUpload = async (file: File) => {
     setIsUploading(true);
     setErrorMsg(null);
-
-    const isArchive = file.name.endsWith(".zip") || file.name.endsWith(".wastickers");
-    const formData = new FormData();
-    formData.append("file", file);
-
+    const ext = extOf(file.name);
     try {
-      if (file.name.toLowerCase().endsWith(".json")) {
+      if (ext === "json") {
         const added = await importBackup(file);
         onNotify("success", `Imported ${added} sticker${added === 1 ? "" : "s"}`);
         onStickerAdded();
         onDone();
-        return;
-      }
-      if (isArchive) {
-        formData.append("filterMode", filterMode);
-        const res = await fetch(`${SERVER}/api/staging/upload-zip`, { method: "POST", body: formData });
-        if (!res.ok) throw new Error("Couldn't unpack that archive.");
-        const data = await res.json();
-        if (data.items && data.items.length > 0) {
-          setStagedQueue(data.items);
-          setCurrentIndex(0);
-        } else {
-          setErrorMsg("Nothing in that archive matches the selected type. Try another filter.");
-        }
+      } else if (ext === "zip" || ext === "wastickers") {
+        const items = await unpackPack(file, filterMode);
+        if (!items.length) throw new Error("Nothing in that pack matches the selected type. Try another filter.");
+        setFromPack(true);
+        setStagedQueue(items);
+        setCurrentIndex(0);
+      } else if (ext in IMAGE_TYPES) {
+        setFromPack(false);
+        setStagedQueue([await toQueueItem(file.name, file, "")]);
+        setCurrentIndex(0);
       } else {
-        setSingle({ file, url: URL.createObjectURL(file), isVideo: file.type.startsWith("video/") });
+        throw new Error("Pick a pack (.zip, .wastickers), an image (.png, .jpg, .webp) or a Sti-Key backup.");
       }
     } catch (err: any) {
-      setErrorMsg(
-        err instanceof TypeError ? "Can't reach the Sti-Key server on port 3001." : err.message || "Upload failed."
-      );
+      setErrorMsg(err.message || "Couldn't add that file.");
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -164,86 +200,43 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   };
 
   const advanceQueue = () => {
-    setStagedQueue((prev) => prev.filter((_, idx) => idx !== currentIndex));
-    if (currentIndex >= stagedQueue.length - 1) setCurrentIndex(0);
-  };
-
-  const shapeFields = (): Record<string, string> => {
-    const fields: Record<string, string> = { shape, outline: String(outline) };
-    const a = cropResult.area;
-    if (shape !== "whole" && a) {
-      Object.assign(fields, {
-        cropX: String(Math.round(a.x)),
-        cropY: String(Math.round(a.y)),
-        cropWidth: String(Math.round(a.width)),
-        cropHeight: String(Math.round(a.height)),
-      });
-    }
-    if (shape === "free" && cropResult.points) fields.points = JSON.stringify(cropResult.points);
-    return fields;
+    const remaining = stagedQueue.filter((_, idx) => idx !== currentIndex);
+    setStagedQueue(remaining);
+    if (currentIndex >= remaining.length) setCurrentIndex(0);
+    if (!remaining.length && !fromPack) onDone();
   };
 
   const handleCommit = async () => {
-    if (!currentTag.trim()) return;
-    if (single) {
-      setIsUploading(true);
-      setErrorMsg(null);
-      const formData = new FormData();
-      formData.append("file", single.file);
-      formData.append("tag", currentTag.trim());
-      for (const [k, v] of Object.entries(shapeFields())) formData.append(k, v);
-      try {
-        const res = await fetch(`${SERVER}/api/stickers/upload`, { method: "POST", body: formData });
-        if (!res.ok) throw new Error("Couldn't convert that file into a sticker.");
-        setSingle(null);
-        onStickerAdded();
-        onDone();
-      } catch (err: any) {
-        setErrorMsg(err instanceof TypeError ? "Can't reach the Sti-Key server on port 3001." : err.message);
-      } finally {
-        setIsUploading(false);
-      }
-      return;
-    }
-    if (!currentItem) return;
+    if (!currentItem || !currentTag.trim()) return;
+    setIsUploading(true);
+    setErrorMsg(null);
     try {
-      const res = await fetch(`${SERVER}/api/staging/commit`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ stagedId: currentItem.id, tag: currentTag.trim(), ...shapeFields() }),
-      });
-      if (res.ok) {
-        onStickerAdded();
-        advanceQueue();
-      }
-    } catch (err) {
-      console.error("Failed to commit item", err);
-    }
-  };
-
-  const handleSkip = async () => {
-    if (single) {
-      setSingle(null);
-      setErrorMsg(null);
-      return;
-    }
-    if (!currentItem) return;
-    try {
-      await fetch(`${SERVER}/api/staging/${currentItem.id}`, { method: "DELETE" });
+      const blob = currentItem.isAnimated
+        ? currentItem.blob
+        : await makeSticker(currentItem.blob, { shape, area: cropResult.area, points: cropResult.points, outline });
+      await addSticker({ blob, tag: currentTag, isAnimated: currentItem.isAnimated });
+      onStickerAdded();
       advanceQueue();
-    } catch (err) {
-      console.error("Failed to skip item", err);
+    } catch (err: any) {
+      setErrorMsg(err.message || "Couldn't make that sticker.");
+    } finally {
+      setIsUploading(false);
     }
   };
 
-  if (!currentItem && !single) {
+  const handleSkip = () => {
+    setErrorMsg(null);
+    advanceQueue();
+  };
+
+  if (!currentItem) {
     return (
       <div className="p-3 rise">
         <input
           type="file"
           ref={fileInputRef}
           onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
-          accept=".zip,.wastickers,.webp,.png,.jpg,.jpeg,.gif,.mp4,.json"
+          accept=".zip,.wastickers,.webp,.png,.jpg,.jpeg,.json"
           className="hidden"
         />
         <button
@@ -270,7 +263,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             {isUploading ? "Unpacking..." : "Drop a pack or image here"}
           </p>
           <p className="mt-1 text-[13px] text-muted">
-            .zip or .wastickers packs, a single webp, png, gif or mp4, or a Sti-Key backup (.json)
+            .zip or .wastickers packs, a png, jpg or webp image, or a Sti-Key backup (.json)
           </p>
         </button>
 
@@ -305,16 +298,15 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     );
   }
 
-  const previewSrc = single ? single.url : `${SERVER}/staging/${currentItem.filePath.split("/storage/staging/")[1]}`;
-  const isVideo = single ? single.isVideo : Boolean(currentItem.isAnimated);
-  const fileName = single ? single.file.name : currentItem.fileName;
+  const single = !fromPack;
+  const fileName = currentItem.name;
   const shapeReady = shape === "whole" || Boolean(cropResult.area && (shape !== "free" || cropResult.points));
   const canSave = Boolean(currentTag.trim()) && !isUploading && shapeReady;
 
   return (
     <div
       className="p-3 rise flex flex-col h-[calc(100dvh-4rem)]"
-      key={single ? single.url : currentItem.id}
+      key={currentItem.id}
     >
       <div className="flex items-center justify-between px-1 h-7">
         {single ? (
@@ -340,7 +332,6 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         <ShapeCropper
           key={`${previewSrc}-${shape}-${rectAspect}`}
           src={previewSrc}
-          isVideo={isVideo}
           shape={shape}
           rectAspect={rectAspect}
           onChange={setCropResult}
@@ -361,13 +352,14 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
               type="button"
               role="radio"
               aria-checked={shape === value}
+              disabled={currentItem.isAnimated && value !== "whole"}
               onClick={() => {
                 setShape(value);
                 setCropResult({});
               }}
               className={`flex-shrink-0 flex items-center gap-1.5 h-8 px-3 rounded-full text-[13px] transition-colors ${
                 shape === value ? "bg-accent-soft text-accent-soft-fg font-medium" : "bg-panel text-muted hover:text-fg"
-              }`}
+              } disabled:opacity-40 disabled:hover:text-muted`}
             >
               <Icon className="w-4 h-4" />
               {label}
@@ -406,7 +398,9 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           </div>
         ) : (
           <p className="px-1 text-[13px] text-muted">
-            {shape === "whole"
+            {currentItem.isAnimated
+              ? "Animated stickers are kept as they are"
+              : shape === "whole"
               ? "Whole picture, clear space around it"
               : shape === "free"
                 ? "Outside your line turns clear"
@@ -419,8 +413,9 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             type="button"
             role="switch"
             aria-checked={outline}
+            disabled={currentItem.isAnimated}
             onClick={() => setOutline(!outline)}
-            className={`relative w-9 h-5 rounded-full transition-colors ${outline ? "bg-accent" : "bg-hover"}`}
+            className={`relative w-9 h-5 rounded-full transition-colors disabled:opacity-40 ${outline ? "bg-accent" : "bg-hover"}`}
           >
             <span
               className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow-[0_1px_2px_rgba(var(--shadow),0.3)] transition-transform ${
