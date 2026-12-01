@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
 import { UploadCloud, X, AlertCircle, Image, Square, Circle, RectangleHorizontal, Lasso, ChevronRight } from "lucide-react";
 import { ShapeCropper, type Shape, type CropResult } from "./ShapeCropper";
-import { StagedItem, StickerRecord } from "../types";
+import { StagedItem } from "../types";
 import { SERVER } from "../config";
+import { addSticker, isAnimatedWebp, isWebp, searchStickers } from "../stickerDb";
 
 type FilterMode = "stickers_only" | "media_only" | "both";
 
@@ -30,9 +31,35 @@ const filterOptions: { value: FilterMode; label: string }[] = [
 interface ImporterTabProps {
   onStickerAdded: () => void;
   onDone: () => void;
+  onNotify: (status: "success" | "error", message: string) => void;
 }
 
-export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone }) => {
+// One-time move from the old server: a JSON file with every sticker as base64 WebP
+async function importBackup(file: File): Promise<number> {
+  let parsed: any;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch {
+    throw new Error("That file isn't valid JSON.");
+  }
+  if (parsed?.app !== "sti-key" || !Array.isArray(parsed.stickers)) throw new Error("That's not a Sti-Key backup file.");
+  let added = 0;
+  for (const item of parsed.stickers) {
+    if (typeof item?.data !== "string") continue;
+    const blob = await (await fetch(`data:image/webp;base64,${item.data}`)).blob();
+    if (!(await isWebp(blob))) continue;
+    await addSticker({
+      blob,
+      tag: typeof item.tag === "string" ? item.tag : "",
+      isAnimated: await isAnimatedWebp(blob),
+      createdAt: Number(item.createdAt) || undefined,
+    });
+    added++;
+  }
+  return added;
+}
+
+export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone, onNotify }) => {
   const [filterMode, setFilterMode] = useState<FilterMode>("stickers_only");
   const [stagedQueue, setStagedQueue] = useState<StagedItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -43,7 +70,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
   const [cropResult, setCropResult] = useState<CropResult>({});
   const [isUploading, setIsUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [similarStickers, setSimilarStickers] = useState<StickerRecord[]>([]);
+  const [similarStickers, setSimilarStickers] = useState<{ id: string; tag: string; url: string }[]>([]);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // A single picked file is tagged before it's uploaded, previewed from a local URL
   const [single, setSingle] = useState<{ file: File; url: string; isVideo: boolean } | null>(null);
@@ -83,16 +110,17 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
       setSimilarStickers([]);
       return;
     }
+    let urls: string[] = [];
     const timer = setTimeout(async () => {
-      try {
-        const res = await fetch(`${SERVER}/api/stickers?search=${encodeURIComponent(currentTag)}`);
-        const data = await res.json();
-        setSimilarStickers(data.stickers || []);
-      } catch {
-        setSimilarStickers([]);
-      }
+      const found = (await searchStickers(currentTag)).slice(0, 8);
+      const items = found.map((s) => ({ id: s.id, tag: s.tag, url: URL.createObjectURL(s.blob) }));
+      urls = items.map((i) => i.url);
+      setSimilarStickers(items);
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      urls.forEach(URL.revokeObjectURL);
+    };
   }, [currentTag]);
 
   const handleFileUpload = async (file: File) => {
@@ -104,6 +132,13 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
     formData.append("file", file);
 
     try {
+      if (file.name.toLowerCase().endsWith(".json")) {
+        const added = await importBackup(file);
+        onNotify("success", `Imported ${added} sticker${added === 1 ? "" : "s"}`);
+        onStickerAdded();
+        onDone();
+        return;
+      }
       if (isArchive) {
         formData.append("filterMode", filterMode);
         const res = await fetch(`${SERVER}/api/staging/upload-zip`, { method: "POST", body: formData });
@@ -208,7 +243,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
           type="file"
           ref={fileInputRef}
           onChange={(e) => e.target.files?.[0] && handleFileUpload(e.target.files[0])}
-          accept=".zip,.wastickers,.webp,.png,.jpg,.jpeg,.gif,.mp4"
+          accept=".zip,.wastickers,.webp,.png,.jpg,.jpeg,.gif,.mp4,.json"
           className="hidden"
         />
         <button
@@ -235,7 +270,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
             {isUploading ? "Unpacking..." : "Drop a pack or image here"}
           </p>
           <p className="mt-1 text-[13px] text-muted">
-            .zip or .wastickers packs, or a single webp, png, gif or mp4
+            .zip or .wastickers packs, a single webp, png, gif or mp4, or a Sti-Key backup (.json)
           </p>
         </button>
 
@@ -421,7 +456,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
         <div className="mt-3">
           <p className="px-1 text-[13px] text-muted">Already in your library, tap to reuse the tag</p>
           <div className="mt-1.5 flex gap-1 overflow-x-auto pb-1">
-            {similarStickers.slice(0, 8).map((sim) => (
+            {similarStickers.map((sim) => (
               <button
                 key={sim.id}
                 type="button"
@@ -430,7 +465,7 @@ export const ImporterTab: React.FC<ImporterTabProps> = ({ onStickerAdded, onDone
                 title={`\\${sim.tag}`}
               >
                 <img
-                  src={`${SERVER}/stickers/${sim.file_path}`}
+                  src={sim.url}
                   alt={sim.tag}
                   className="w-12 h-12 mx-auto object-contain"
                 />

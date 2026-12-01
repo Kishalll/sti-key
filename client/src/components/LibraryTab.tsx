@@ -1,22 +1,19 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Search, Film, Pencil, Trash2, X, Check, ChevronDown } from "lucide-react";
-import { StickerRecord, TagIndexStats } from "../types";
-import { SERVER } from "../config";
+import { deleteSticker, renameSticker, searchStickers, stats as libraryStats, type Sticker } from "../stickerDb";
 import { sendToOpenChat } from "../sendToChat";
 
 interface LibraryTabProps {
   version: number;
-  linked: boolean;
-  onLink: () => void;
   onNotify: (status: "success" | "error", message: string) => void;
 }
 
-export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink, onNotify }) => {
-  const [stickers, setStickers] = useState<StickerRecord[]>([]);
-  const [stats, setStats] = useState<TagIndexStats>({ totalStickers: 0, uniqueTags: 0 });
+export const LibraryTab: React.FC<LibraryTabProps> = ({ version, onNotify }) => {
+  const [stickers, setStickers] = useState<Sticker[]>([]);
+  const [stats, setStats] = useState({ totalStickers: 0, uniqueTags: 0 });
   const [search, setSearch] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [urls, setUrls] = useState<Record<string, string>>({});
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTag, setEditingTag] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -48,21 +45,21 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink,
 
   const fetchStickers = async (query = "") => {
     try {
-      const url = query
-        ? `${SERVER}/api/stickers?search=${encodeURIComponent(query)}`
-        : `${SERVER}/api/stickers`;
-      const res = await fetch(url);
-      const data = await res.json();
-      setStickers(data.stickers || []);
-      setStats(data.stats || { totalStickers: 0, uniqueTags: 0 });
-      setOffline(false);
-    } catch (err) {
-      console.error("Failed to load stickers", err);
-      setOffline(true);
+      setStickers(await searchStickers(query));
+      setStats(await libraryStats());
+    } catch (err: any) {
+      onNotify("error", `Couldn't read your library: ${err.message}`);
     } finally {
       setLoaded(true);
     }
   };
+
+  // Stickers are blobs in IndexedDB, show them through object URLs and free those when they go
+  useEffect(() => {
+    const next = Object.fromEntries(stickers.map((s) => [s.id, URL.createObjectURL(s.blob)]));
+    setUrls(next);
+    return () => Object.values(next).forEach(URL.revokeObjectURL);
+  }, [stickers]);
 
   useEffect(() => {
     const timer = setTimeout(() => fetchStickers(search), 200);
@@ -72,25 +69,18 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink,
   const handleSaveRename = async (id: string) => {
     if (!editingTag.trim()) return;
     try {
-      const res = await fetch(`${SERVER}/api/stickers/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tag: editingTag }),
-      });
-      if (res.ok) {
-        const updated = await res.json();
-        setStickers((prev) => prev.map((s) => (s.id === id ? updated : s)));
-        setEditingId(null);
-      }
-    } catch (err) {
-      console.error("Failed to rename tag", err);
+      const updated = await renameSticker(id, editingTag);
+      setStickers((prev) => prev.map((s) => (s.id === id ? updated : s)));
+      setEditingId(null);
+    } catch (err: any) {
+      onNotify("error", err.message);
     }
   };
 
   // Progress and "Sent" show above WhatsApp's chat bar, the panel only reports what stopped it
-  const handleSend = async (sticker: StickerRecord) => {
+  const handleSend = async (sticker: Sticker) => {
     try {
-      await sendToOpenChat(sticker.id);
+      await sendToOpenChat(sticker);
     } catch (err: any) {
       onNotify("error", err.message);
     }
@@ -103,13 +93,11 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink,
       return;
     }
     try {
-      const res = await fetch(`${SERVER}/api/stickers/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        setStickers((prev) => prev.filter((s) => s.id !== id));
-        setStats((prev) => ({ ...prev, totalStickers: Math.max(0, prev.totalStickers - 1) }));
-      }
-    } catch (err) {
-      console.error("Failed to delete sticker", err);
+      await deleteSticker(id);
+      setStickers((prev) => prev.filter((s) => s.id !== id));
+      setStats(await libraryStats());
+    } catch (err: any) {
+      onNotify("error", `Couldn't delete: ${err.message}`);
     } finally {
       setConfirmDeleteId(null);
     }
@@ -139,7 +127,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink,
             </button>
           )}
         </div>
-        {loaded && !offline && (
+        {loaded && (
           <p className="mt-2 px-1 text-[13px] text-muted tabular-nums">
             {search
               ? `${stickers.length} match${stickers.length === 1 ? "" : "es"}`
@@ -148,32 +136,7 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink,
         )}
       </div>
 
-      {!linked && !offline && (
-        <button
-          type="button"
-          onClick={onLink}
-          className="mx-3 mb-2 w-[calc(100%-1.5rem)] text-left rounded-lg bg-panel px-3 py-2.5 text-[13px] text-muted hover:bg-hover"
-        >
-          WhatsApp isn't linked, so <span className="text-fg">\tags</span> won't send.{" "}
-          <span className="text-accent-text font-medium">Link now</span>
-        </button>
-      )}
-
-      {offline ? (
-        <div className="px-6 pt-16 text-center">
-          <p className="text-[16px] font-medium">Can't reach the Sti-Key server</p>
-          <p className="mt-1 text-[13px] text-muted">
-            Start it with <code className="text-fg">npm run dev</code>, it should be on port 3001.
-          </p>
-          <button
-            type="button"
-            onClick={() => fetchStickers(search)}
-            className="mt-4 h-9 px-4 rounded-full bg-accent text-accent-fg text-[13px] font-medium"
-          >
-            Try again
-          </button>
-        </div>
-      ) : loaded && stickers.length === 0 ? (
+      {loaded && stickers.length === 0 ? (
         <div className="px-6 pt-16 text-center">
           <p className="text-[16px] font-medium">
             {search ? `Nothing tagged "${search}"` : "No stickers yet"}
@@ -214,12 +177,12 @@ export const LibraryTab: React.FC<LibraryTabProps> = ({ version, linked, onLink,
                   className="relative w-full aspect-square flex items-center justify-center rounded-lg cursor-pointer active:scale-95 transition-transform disabled:cursor-default"
                 >
                   <img
-                    src={`${SERVER}/stickers/${sticker.file_path}`}
+                    src={urls[sticker.id]}
                     alt={sticker.tag}
                     className="max-w-full max-h-full object-contain"
                     loading="lazy"
                   />
-                  {Boolean(sticker.is_animated) && (
+                  {sticker.isAnimated && (
                     <Film
                       className="absolute bottom-0.5 left-0.5 w-3.5 h-3.5 text-muted"
                       aria-label="Animated"

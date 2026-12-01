@@ -12,3 +12,5 @@ storage/*.db-shm
 *.log
 .DS_Store
 extension/dashboard/
+sti-key-backup.json
+sti-key-test-stickers.json

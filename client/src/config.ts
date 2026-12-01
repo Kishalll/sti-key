@@ -1,3 +1,2 @@
-// The extension page has no dev proxy, so talk to the backend directly
+// shortcut: single uploads and packs still go through the local server, step 3 moves them into the extension
 export const SERVER = "http://localhost:3001";
-export const WS_URL = "ws://localhost:3001";

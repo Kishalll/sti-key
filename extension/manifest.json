@@ -30,10 +30,17 @@
     "open_at_install": false
   },
   "background": {
-    "scripts": ["background.js"],
-    "service_worker": "background.js"
+    "scripts": ["dashboard/background.js"],
+    "service_worker": "dashboard/background.js",
+    "type": "module"
   },
   "content_scripts": [
+    {
+      "matches": ["https://web.whatsapp.com/*"],
+      "js": ["page.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
     {
       "matches": ["https://web.whatsapp.com/*"],
       "js": ["content.js"],
@@ -44,7 +51,7 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "sti-key@local.dev",
-      "strict_min_version": "109.0"
+      "strict_min_version": "128.0"
     }
   }
 }
