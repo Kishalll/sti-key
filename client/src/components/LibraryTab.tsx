@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from "react";
 import { Search, Film, Pencil, Trash2, X, Check, ChevronDown } from "lucide-react";
 import { allStickers, deleteSticker, renameSticker, searchStickers, type Sticker } from "../stickerDb";
 import { LOGO } from "../logo";
-import { sendToOpenChat } from "../sendToChat";
+import { sendToOpenChat } from "../whatsappTab";
 
 interface LibraryTabProps {
   version: number;

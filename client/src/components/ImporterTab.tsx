@@ -9,7 +9,7 @@ import {
   listWhatsAppStickers,
   stickerSourceCounts,
   type StickerSource,
-} from "../sendToChat";
+} from "../whatsappTab";
 
 const waSources: { value: StickerSource; label: string }[] = [
   { value: "favourites", label: "Favourites" },
@@ -88,7 +88,7 @@ interface ImporterTabProps {
   onNotify: (status: "success" | "error", message: string) => void;
 }
 
-// Sti-Key backup file: every sticker as base64 WebP (made by scripts/export-library.mjs)
+// Sti-Key backup file: every sticker as base64 WebP (made by "Back up library", see backupFile)
 async function importBackup(file: File): Promise<{ added: number; duplicates: number }> {
   let parsed: any;
   try {
