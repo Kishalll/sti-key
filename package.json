@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "cd client && npm run dev",
     "build": "cd client && npm run build",
-    "test": "cd client && npm test"
+    "test": "cd client && npm test",
+    "test:e2e": "cd client && npm run test:e2e",
+    "lint:ext": "cd client && npm run lint:ext"
   },
   "license": "GPL-3.0-or-later"
 }

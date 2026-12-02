@@ -150,9 +150,20 @@ They run in about a second with Vitest, in Node, so no browser or WhatsApp is ne
 
 The library tests use `fake-indexeddb`; `page.test.ts` runs in jsdom with a stand-in `window.require`. When you fix a bug, add a test that fails without the fix.
 
+### Browser tests
+
+```bash
+cd client && npx playwright install chromium   # once
+cd .. && npm run test:e2e
+```
+
+Playwright loads the built extension into Chromium. `web.whatsapp.com` is answered by `client/e2e/fake-whatsapp.html` and every other web request is blocked, so nothing is ever sent. `chat.spec.ts` covers the strip, replies and `\save`; `panel.spec.ts` covers the library, making stickers, backups and From WhatsApp. The panel runs in a tab, since Playwright can't open the real side panel.
+
+`npm run lint:ext` runs Mozilla's `web-ext lint`. Playwright can't load extensions into Firefox, so that's the only automated Firefox check.
+
 ### Before a pull request
 
-The sticker strip, keyboard handling and panel screens aren't covered yet, so also run through what your change touches, in **both** Firefox and a Chromium browser:
+The tests use a stand-in for WhatsApp and only run in Chromium, so also run through what your change touches, in **both** Firefox and a Chromium browser:
 
 - [ ] `\tag` send in a DM, a group and your own chat, including mid-sentence (`ok \tag`)
 - [ ] Reply with a sticker to your own message and to someone else's, in a DM and a group

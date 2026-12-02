@@ -1,0 +1,103 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Fake WhatsApp</title>
+<style>
+  #main { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  #messages { flex: 1; }
+  [role="textbox"] { min-height: 40px; border: 1px solid; }
+</style>
+<body class="dark">
+  <div id="main">
+    <header><h1 id="title"></h1><button id="switch">Switch chat</button></header>
+    <div id="messages">
+      <button data-reply="text">Reply to text</button>
+      <button data-reply="sticker">Reply to sticker</button>
+    </div>
+    <footer>
+      <div id="reply-bar" hidden><span data-testid="quoted-message">Quoted</span><button aria-label="Cancel">x</button></div>
+      <div role="textbox" aria-label="Type a message" contenteditable="true"></div>
+    </footer>
+  </div>
+  <script>
+    // Stand-in for the WhatsApp modules page.js uses. Everything "sent" lands in window.fake
+    const fake = (window.fake = { texts: [], sent: [], result: "OK", delay: 0 });
+    const key = (id, fromMe) => ({ id, toString: () => `${fromMe}_board@g.us_${id}` });
+    const media = (name) => ({
+      type: "sticker", filehash: name, encFilehash: name, directPath: `/${name}`,
+      mediaKey: name, mediaKeyTimestamp: 1, mimetype: "image/webp",
+    });
+    const messages = {
+      text: { id: key("TEXT", false), type: "chat" },
+      sticker: { id: key("STICKER", false), ...media("quoted") },
+    };
+    const noMessages = { getModelsArray: () => [] };
+    const board = {
+      id: { _serialized: "board@g.us" }, title: "Board", active: true, composeQuotedMsg: null,
+      msgs: { getModelsArray: () => [media("chat-1"), media("chat-1"), media("chat-2")] },
+    };
+    const other = { id: { _serialized: "other@c.us" }, title: "Other", active: false, composeQuotedMsg: null, msgs: noMessages };
+    const models = (items) => ({ getModelsArray: () => items });
+
+    // A WebP header whose last byte depends on the name, so every sticker has its own hash
+    const webp = (name) => {
+      const bytes = new Uint8Array(64);
+      [..."RIFF"].forEach((c, i) => (bytes[i] = c.charCodeAt(0)));
+      [..."WEBPVP8 "].forEach((c, i) => (bytes[8 + i] = c.charCodeAt(0)));
+      [...name].forEach((c, i) => (bytes[40 + i] = c.charCodeAt(0)));
+      return bytes.buffer;
+    };
+
+    const modules = {
+      WAWebCollections: {
+        Chat: models([board, other]), Msg: models([]), RecentStickerMD: models([]),
+        FavoriteSticker: models([{ sticker: media("fav-1") }, { sticker: media("fav-2") }]),
+      },
+      WAWebMediaOpaqueData: { createFromData: async (blob) => ({ blob }) },
+      WAWebSendMsgResultAction: { SendMsgResult: { OK: "OK" } },
+      WAWebPrepRawMedia: {
+        prepRawMedia: (opaque, opts) => ({
+          waitForPrep: async () => {},
+          sendToChat: async ({ chat, options }) => {
+            await new Promise((r) => setTimeout(r, fake.delay));
+            fake.sent.push({
+              chat: chat.id._serialized,
+              quoted: options.quotedMsg ? options.quotedMsg.id.id : null,
+              asSticker: opts.asSticker,
+              bytes: [...new Uint8Array(await opaque.blob.arrayBuffer())],
+            });
+            return { messageSendResult: fake.result };
+          },
+        }),
+      },
+      WAWebDownloadManager: { downloadManager: { downloadAndMaybeDecrypt: async (m) => webp(m.filehash) } },
+    };
+    window.require = (name) => {
+      if (!(name in modules)) throw new Error(`Requiring unknown module "${name}"`);
+      return modules[name];
+    };
+
+    const box = document.querySelector("[role=textbox]");
+    const bar = document.getElementById("reply-bar");
+    const setReply = (msg) => {
+      [board, other].find((c) => c.active).composeQuotedMsg = msg;
+      bar.hidden = !msg;
+    };
+    const showTitle = () => (document.getElementById("title").textContent = [board, other].find((c) => c.active).title);
+    showTitle();
+    document.querySelectorAll("[data-reply]").forEach((b) => {
+      b.onclick = () => { setReply(messages[b.dataset.reply]); box.focus(); };
+    });
+    bar.querySelector("button").onclick = () => setReply(null);
+    document.getElementById("switch").onclick = () => {
+      [board, other].forEach((c) => (c.active = !c.active));
+      showTitle();
+    };
+    // Like WhatsApp: Enter sends whatever text is in the box
+    box.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      fake.texts.push(box.innerText);
+      box.textContent = "";
+    });
+  </script>
+</body>

@@ -29,6 +29,11 @@
     return str.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   }
 
+  // Tags can hold anything (renames, backups from others), so they never go into HTML as they are
+  function escapeHtml(text) {
+    return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  }
+
   // Runtime messages are JSON, so sticker files travel as data URLs
   function bytesToDataUrl(bytes) {
     return new Promise((resolve) => {
@@ -216,7 +221,7 @@
         ${activeCandidates
           .map(
             (stk, idx) => `
-          <button type="button" class="stikey-item ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}" aria-label="\\${stk.tag}">
+          <button type="button" class="stikey-item ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}" aria-label="\\${escapeHtml(stk.tag)}">
             <img src="${stk.dataUrl}" alt="" class="stikey-img" />
           </button>
         `
@@ -224,7 +229,7 @@
           .join("")}
       </div>
       <div class="stikey-meta">
-        <span class="stikey-tag">\\${chosen.tag}${count > 1 ? `<span class="stikey-count">${selectedIndex + 1}/${count}</span>` : ""}</span>
+        <span class="stikey-tag">\\${escapeHtml(chosen.tag)}${count > 1 ? `<span class="stikey-count">${selectedIndex + 1}/${count}</span>` : ""}</span>
         <span class="stikey-hint">Enter to send, Esc to close</span>
       </div>
     `;
@@ -265,7 +270,7 @@
     const tag = pickerElem.querySelector(".stikey-tag");
     if (tag && chosen) {
       const count = activeCandidates.length;
-      tag.innerHTML = `\\${chosen.tag}${count > 1 ? `<span class="stikey-count">${idx + 1}/${count}</span>` : ""}`;
+      tag.innerHTML = `\\${escapeHtml(chosen.tag)}${count > 1 ? `<span class="stikey-count">${idx + 1}/${count}</span>` : ""}`;
     }
   }
 
@@ -392,6 +397,8 @@
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(async () => {
           const results = await searchStickers(query);
+          // Typing went on, or something closed the strip meanwhile: a late result must not touch it
+          if (activeQuery !== query) return;
           activeCandidates = results;
           selectedIndex = 0;
           if (activeCandidates.length > 0) {
@@ -415,11 +422,11 @@
     { capture: true, signal }
   );
 
-  // Keyboard chat switches move focus to a new message box
+  // Keyboard chat switches move focus to a new message box. Focus moving into our own name popup isn't one
   document.addEventListener(
     "focusout",
     (e) => {
-      if (e.target.closest?.("#main footer")) dismissPicker();
+      if (e.target.closest?.("#main footer") && !pickerElem?.contains(e.relatedTarget)) dismissPicker();
     },
     { capture: true, signal }
   );
