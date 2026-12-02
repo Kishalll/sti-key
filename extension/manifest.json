@@ -3,6 +3,7 @@
   "name": "Sti-Key WhatsApp Sticker Companion",
   "version": "2.0.0",
   "description": "Send and save WhatsApp Web stickers by tag, right from the chat box",
+  "minimum_chrome_version": "114",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -66,7 +67,8 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "sti-key@local.dev",
-      "strict_min_version": "128.0"
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
     }
   }
 }

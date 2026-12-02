@@ -6,7 +6,7 @@ import { deflateSync, crc32 } from "node:zlib";
 import { webpBytes } from "../test/fixtures";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const EXTENSION = resolve(here, "../../extension");
+const EXTENSION = resolve(here, "../../dist/chrome");
 const FAKE_WHATSAPP = readFileSync(resolve(here, "fake-whatsapp.html"), "utf8");
 
 export interface Sent {
@@ -16,7 +16,7 @@ export interface Sent {
   bytes: number[];
 }
 
-// Real Chromium with the built extension. Every web request is answered here, so nothing can
+// Real Chromium with the packaged Chrome build. Every web request is answered here, so nothing can
 // reach WhatsApp
 export const test = base.extend<{ context: BrowserContext; whatsapp: Page; panel: Page }>({
   context: async ({}, use) => {

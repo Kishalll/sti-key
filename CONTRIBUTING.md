@@ -4,7 +4,7 @@ Thanks for helping out. Sti-Key is a Manifest V3 extension with no backend: the 
 
 ## Setup
 
-You need Node.js 18 or newer and a Chromium (111+) or Firefox (128+) browser with WhatsApp Web signed in.
+You need Node.js 18 or newer and a Chromium (114+) or Firefox (142+) browser with WhatsApp Web signed in.
 
 ```bash
 cd client && npm install && cd ..
@@ -157,7 +157,7 @@ cd client && npx playwright install chromium   # once
 cd .. && npm run test:e2e
 ```
 
-Playwright loads the built extension into Chromium. `web.whatsapp.com` is answered by `client/e2e/fake-whatsapp.html` and every other web request is blocked, so nothing is ever sent. `chat.spec.ts` covers the strip, replies and `\save`; `panel.spec.ts` covers the library, making stickers, backups and From WhatsApp. The panel runs in a tab, since Playwright can't open the real side panel.
+Playwright loads the packaged Chrome build (`dist/chrome`) into Chromium. `web.whatsapp.com` is answered by `client/e2e/fake-whatsapp.html` and every other web request is blocked, so nothing is ever sent. `chat.spec.ts` covers the strip, replies and `\save`; `panel.spec.ts` covers the library, making stickers, backups and From WhatsApp. The panel runs in a tab, since Playwright can't open the real side panel.
 
 `npm run lint:ext` runs Mozilla's `web-ext lint`. Playwright can't load extensions into Firefox, so that's the only automated Firefox check.
 
@@ -186,8 +186,11 @@ Use your own chats for testing, and avoid sending test stickers to other people.
 ## Releasing
 
 1. Bump `version` in `extension/manifest.json` (and `package.json`).
-2. `npm run build`.
-3. Zip the **contents** of `extension/`, so `manifest.json` sits at the zip root.
+2. `npm test`, `npm run test:e2e` and `npm run lint:ext`.
+3. `npm run package` builds `dist/sti-key-chrome-<version>.zip` and `dist/sti-key-firefox-<version>.zip`. Each has only the manifest keys its browser understands.
+4. Upload each zip to its store and attach both to a GitHub Release. Mozilla also asks for the source, since the panel is bundled: upload the repository with the steps `cd client && npm ci && npm run package`.
+
+Three `innerHTML` lint warnings come from React itself and are expected. Never change `gecko.id` after publishing: Firefox would treat it as a new extension with an empty library.
 
 ## Pull requests and bug reports
 

@@ -29,9 +29,22 @@
     return str.replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
   }
 
-  // Tags can hold anything (renames, backups from others), so they never go into HTML as they are
-  function escapeHtml(text) {
-    return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // Builds elements instead of HTML strings: tags can hold anything (renames, backups from others)
+  function h(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    node.append(...children);
+    return node;
+  }
+
+  function icon(path) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", width: 18, height: 18, "aria-hidden": "true" })) svg.setAttribute(k, v);
+    const stroke = { d: path, fill: "none", stroke: "currentColor", "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" };
+    for (const [k, v] of Object.entries(stroke)) line.setAttribute(k, v);
+    svg.append(line);
+    return svg;
   }
 
   // Runtime messages are JSON, so sticker files travel as data URLs
@@ -84,8 +97,8 @@
     pickerElem.style.maxWidth = `${rect.width - 24}px`;
   }
 
-  const CHECK_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-  const CLOSE_ICON = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>`;
+  const CHECK_PATH = "M5 12.5l4.5 4.5L19 7.5";
+  const CLOSE_PATH = "M6.5 6.5l11 11M17.5 6.5l-11 11";
 
   // Like WhatsApp's emoji bar: a click elsewhere or a chat switch closes the strip and any pending prompt
   function dismissPicker() {
@@ -146,17 +159,23 @@
     clearTimeout(statusTimer);
     pendingName = ctx;
     positionAboveChatBar();
-    pickerElem.innerHTML = `
-      <div class="stikey-confirm stikey-name" role="dialog" aria-label="Name this sticker">
-        <span class="stikey-confirm-text">Name this sticker</span>
-        <label class="stikey-name-field">
-          <span aria-hidden="true">\\</span>
-          <input type="text" maxlength="32" spellcheck="false" placeholder="untitled" aria-label="Sticker tag" />
-        </label>
-        <button type="button" class="stikey-confirm-btn stikey-yes" aria-label="Save" title="Save (Enter)">${CHECK_ICON}</button>
-        <button type="button" class="stikey-confirm-btn stikey-no" aria-label="Save as untitled" title="Skip naming (Esc)">${CLOSE_ICON}</button>
-      </div>
-    `;
+    const button = (kind, label, title, path) =>
+      h("button", { type: "button", class: `stikey-confirm-btn ${kind}`, "aria-label": label, title }, icon(path));
+    pickerElem.replaceChildren(
+      h(
+        "div",
+        { class: "stikey-confirm stikey-name", role: "dialog", "aria-label": "Name this sticker" },
+        h("span", { class: "stikey-confirm-text" }, "Name this sticker"),
+        h(
+          "label",
+          { class: "stikey-name-field" },
+          h("span", { "aria-hidden": "true" }, "\\"),
+          h("input", { type: "text", maxlength: 32, spellcheck: "false", placeholder: "untitled", "aria-label": "Sticker tag" })
+        ),
+        button("stikey-yes", "Save", "Save (Enter)", CHECK_PATH),
+        button("stikey-no", "Save as untitled", "Skip naming (Esc)", CLOSE_PATH)
+      )
+    );
     pickerElem.style.display = "block";
     const input = pickerElem.querySelector("input");
     input.focus();
@@ -188,8 +207,7 @@
     if (!pickerElem) createPickerElement();
     clearTimeout(statusTimer);
     positionAboveChatBar();
-    pickerElem.innerHTML = `<div class="stikey-status${error ? " stikey-error" : ""}" role="status"></div>`;
-    pickerElem.firstElementChild.textContent = text;
+    pickerElem.replaceChildren(h("div", { class: `stikey-status${error ? " stikey-error" : ""}`, role: "status" }, text));
     pickerElem.style.display = "block";
     if (hideAfter) statusTimer = setTimeout(hidePicker, hideAfter);
   }
@@ -204,6 +222,14 @@
     return pickerElem;
   }
 
+  // The chosen tag, with its place in the strip when there's more than one
+  function tagLabel() {
+    const count = activeCandidates.length;
+    const label = [`\\${activeCandidates[selectedIndex].tag}`];
+    if (count > 1) label.push(h("span", { class: "stikey-count" }, `${selectedIndex + 1}/${count}`));
+    return label;
+  }
+
   function renderPicker() {
     if (!pickerElem) createPickerElement();
     clearTimeout(statusTimer);
@@ -214,25 +240,30 @@
 
     positionAboveChatBar();
 
-    const chosen = activeCandidates[selectedIndex];
-    const count = activeCandidates.length;
-    pickerElem.innerHTML = `
-      <div class="stikey-strip">
-        ${activeCandidates
-          .map(
-            (stk, idx) => `
-          <button type="button" class="stikey-item ${idx === selectedIndex ? "stikey-selected" : ""}" data-index="${idx}" aria-label="\\${escapeHtml(stk.tag)}">
-            <img src="${stk.dataUrl}" alt="" class="stikey-img" />
-          </button>
-        `
+    pickerElem.replaceChildren(
+      h(
+        "div",
+        { class: "stikey-strip" },
+        ...activeCandidates.map((stk, idx) =>
+          h(
+            "button",
+            {
+              type: "button",
+              class: `stikey-item${idx === selectedIndex ? " stikey-selected" : ""}`,
+              "data-index": idx,
+              "aria-label": `\\${stk.tag}`,
+            },
+            h("img", { src: stk.dataUrl, alt: "", class: "stikey-img" })
           )
-          .join("")}
-      </div>
-      <div class="stikey-meta">
-        <span class="stikey-tag">\\${escapeHtml(chosen.tag)}${count > 1 ? `<span class="stikey-count">${selectedIndex + 1}/${count}</span>` : ""}</span>
-        <span class="stikey-hint">Enter to send, Esc to close</span>
-      </div>
-    `;
+        )
+      ),
+      h(
+        "div",
+        { class: "stikey-meta" },
+        h("span", { class: "stikey-tag" }, ...tagLabel()),
+        h("span", { class: "stikey-hint" }, "Enter to send, Esc to close")
+      )
+    );
 
     pickerElem.style.display = "block";
     isPickerOpen = true;
@@ -266,12 +297,7 @@
     pickerElem.querySelectorAll(".stikey-item").forEach((card, i) => {
       card.classList.toggle("stikey-selected", i === idx);
     });
-    const chosen = activeCandidates[idx];
-    const tag = pickerElem.querySelector(".stikey-tag");
-    if (tag && chosen) {
-      const count = activeCandidates.length;
-      tag.innerHTML = `\\${escapeHtml(chosen.tag)}${count > 1 ? `<span class="stikey-count">${idx + 1}/${count}</span>` : ""}`;
-    }
+    pickerElem.querySelector(".stikey-tag")?.replaceChildren(...tagLabel());
   }
 
   function hidePicker() {

@@ -2,8 +2,8 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Manifest V3](https://img.shields.io/badge/Manifest-V3-1B8755.svg)](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
-[![Chrome 111+](https://img.shields.io/badge/Chrome-111%2B-4285F4.svg?logo=googlechrome&logoColor=white)](https://www.google.com/chrome/)
-[![Firefox 128+](https://img.shields.io/badge/Firefox-128%2B-FF7139.svg?logo=firefoxbrowser&logoColor=white)](https://www.mozilla.org/firefox/)
+[![Chrome 114+](https://img.shields.io/badge/Chrome-114%2B-4285F4.svg?logo=googlechrome&logoColor=white)](https://www.google.com/chrome/)
+[![Firefox 142+](https://img.shields.io/badge/Firefox-142%2B-FF7139.svg?logo=firefoxbrowser&logoColor=white)](https://www.mozilla.org/firefox/)
 
 **Send WhatsApp Web stickers by typing a tag.** Type `\cat` in any chat, press Enter, and the sticker goes out.
 
@@ -26,7 +26,7 @@ It follows WhatsApp's light or dark mode and uses WhatsApp's own colors and font
 
 ### You need
 
-- A desktop browser: Chrome, Edge, Brave or another Chromium browser (version 111 or newer), or Firefox 128 or newer
+- A desktop browser: Chrome, Edge, Brave or another Chromium browser (version 114 or newer), or Firefox 142 or newer
 - [Node.js](https://nodejs.org/) 18 or newer, to build the extension once
 - WhatsApp Web, signed in
 

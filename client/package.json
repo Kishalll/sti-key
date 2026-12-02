@@ -8,8 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:e2e": "npm run build && playwright test",
-    "lint:ext": "npm run build && web-ext lint --source-dir ../extension"
+    "test:e2e": "npm run package && playwright test",
+    "lint:ext": "npm run package && web-ext lint --source-dir ../dist/firefox",
+    "package": "npm run build && node scripts/package.mjs"
   },
   "dependencies": {
     "@fontsource-variable/roboto": "^5.3.0",
