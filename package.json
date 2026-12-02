@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "cd client && npm run dev",
-    "build": "cd client && npm run build"
+    "build": "cd client && npm run build",
+    "test": "cd client && npm test"
   },
   "license": "GPL-3.0-or-later"
 }

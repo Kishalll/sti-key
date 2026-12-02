@@ -20,7 +20,7 @@ Load `extension/` unpacked (see the README). Then, after a change:
 
 The F5 matters: Firefox re-injects content scripts into open tabs, and `page.js` lives in WhatsApp's own page, so an old copy only goes away with a page reload.
 
-`npm run build` type checks and builds once.
+`npm run build` type checks and builds once, `npm test` runs the unit tests.
 
 ## Project layout
 
@@ -133,7 +133,26 @@ Still images only. The chosen area is fitted into 512×512 (inset 14 px when out
 
 ## Testing
 
-There are no automated tests yet. Before opening a pull request, run through what your change touches, in **both** Firefox and a Chromium browser:
+### Unit tests
+
+```bash
+npm test
+```
+
+They run in about a second with Vitest, in Node, so no browser or WhatsApp is needed:
+
+| File | Covers |
+| --- | --- |
+| `client/test/stickerDb.test.ts` | Tag rules, search order, `untitledN` names, rename and delete, file hashes, the backup format |
+| `client/test/importFiles.test.ts` | Pack filters and junk skipping, suggested tags, restoring backups and skipping duplicates |
+| `client/test/page.test.ts` | The real `page.js` against a fake WhatsApp: exact replies, chat-switch and reply-change guards, every send result, `\save` and export downloads, the "WhatsApp Web changed" message, older copies switching off |
+| `client/test/background.test.ts` | Strip search, sticker data, storing `\save`, the Chrome and Firefox panel setup |
+
+The library tests use `fake-indexeddb`; `page.test.ts` runs in jsdom with a stand-in `window.require`. When you fix a bug, add a test that fails without the fix.
+
+### Before a pull request
+
+The sticker strip, keyboard handling and panel screens aren't covered yet, so also run through what your change touches, in **both** Firefox and a Chromium browser:
 
 - [ ] `\tag` send in a DM, a group and your own chat, including mid-sentence (`ok \tag`)
 - [ ] Reply with a sticker to your own message and to someone else's, in a DM and a group
