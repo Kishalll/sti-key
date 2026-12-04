@@ -156,6 +156,8 @@ On macOS, Chrome and Firefox use <kbd>⌘</kbd> in place of <kbd>Ctrl</kbd>. To 
 - No account, no server, no analytics. Sti-Key makes no network requests of its own; stickers are sent and downloaded by WhatsApp Web over its normal connection.
 - Back up your library now and then: uninstalling Sti-Key deletes its storage.
 
+The full [privacy policy](PRIVACY.md) explains what Sti-Key reads on WhatsApp Web and why.
+
 ### Permissions
 
 | Permission | Why |
