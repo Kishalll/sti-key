@@ -4,14 +4,57 @@ Thanks for helping out. Sti-Key is a Manifest V3 extension with no backend: the 
 
 ## Setup
 
-You need Node.js 18 or newer and a Chromium (114+) or Firefox (142+) browser with WhatsApp Web signed in.
+You need:
+
+- A desktop browser: Chrome, Edge, Brave or another Chromium browser (version 114 or newer), or Firefox 142 or newer
+- [Node.js](https://nodejs.org/) 18 or newer
+- WhatsApp Web, signed in
+
+### Build it
 
 ```bash
-cd client && npm install && cd ..
+git clone https://github.com/Kishalll/sti-key.git
+cd sti-key/client
+npm install
+cd ..
+npm run build
+```
+
+This creates the ready-to-load extension in the `extension/` folder.
+
+### Load it into your browser
+
+**Chrome, Edge, Brave**
+
+1. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and choose the `extension/` folder.
+
+**Firefox**
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Click **Load Temporary Add-on** and choose `extension/manifest.json`.
+
+> Firefox removes temporary add-ons when it restarts, so you'll need to load it again after each restart.
+
+Then open [web.whatsapp.com](https://web.whatsapp.com). If it was already open, reload the tab.
+
+### Update
+
+```bash
+git pull
+npm run build
+```
+
+Then reload Sti-Key on your browser's extensions page and reload the WhatsApp tab.
+
+### Work on it
+
+```bash
 npm run dev        # rebuilds the panel and background script on every change
 ```
 
-Load `extension/` unpacked (see the README). Then, after a change:
+After a change:
 
 | You changed                                                     | Do this                                                         |
 | --------------------------------------------------------------- | --------------------------------------------------------------- |

@@ -18,3 +18,4 @@ test-pack.wastickers
 client/test-results/
 client/playwright-report/
 brag-output*/
+store/

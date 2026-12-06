@@ -24,49 +24,11 @@ It follows WhatsApp's light or dark mode and uses WhatsApp's own colors and font
 
 ## Install
 
-### You need
+**Chrome, Edge, Brave and other Chromium browsers (114 or newer):** [get Sti-Key from the Chrome Web Store](https://chromewebstore.google.com/detail/cddfedelbggleidcomakkhpilbickckf).
 
-- A desktop browser: Chrome, Edge, Brave or another Chromium browser (version 114 or newer), or Firefox 142 or newer
-- [Node.js](https://nodejs.org/) 18 or newer, to build the extension once
-- WhatsApp Web, signed in
-
-### Build it
-
-```bash
-git clone https://github.com/Kishalll/sti-key.git
-cd sti-key/client
-npm install
-cd ..
-npm run build
-```
-
-This creates the ready-to-load extension in the `extension/` folder.
-
-### Load it into your browser
-
-**Chrome, Edge, Brave**
-
-1. Open `chrome://extensions` (or `edge://extensions`, `brave://extensions`).
-2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and choose the `extension/` folder.
-
-**Firefox**
-
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on** and choose `extension/manifest.json`.
-
-> Firefox removes temporary add-ons when it restarts, so you'll need to load it again after each restart.
+**Firefox:** the Firefox version is on its way. Until then you can [build it yourself](CONTRIBUTING.md#setup).
 
 Then open [web.whatsapp.com](https://web.whatsapp.com). If it was already open, reload the tab.
-
-### Update
-
-```bash
-git pull
-npm run build
-```
-
-Then reload Sti-Key on your browser's extensions page and reload the WhatsApp tab.
 
 ## Getting started
 
@@ -208,7 +170,7 @@ cd client && npm install && cd ..
 npm run dev    # rebuilds the panel and background script on every change
 ```
 
-Load `extension/` as described above. After changing `content.js` or `page.js`, reload the extension and the WhatsApp tab. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the pieces fit together.
+Load `extension/` as described in [CONTRIBUTING.md](CONTRIBUTING.md#setup). After changing `content.js` or `page.js`, reload the extension and the WhatsApp tab. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the pieces fit together.
 
 ## License
 
